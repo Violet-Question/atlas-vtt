@@ -4,6 +4,7 @@ export const dashboard = {
   'dashboard.allCreatures': 'All ({count})',
   'dashboard.thisFight': 'This fight ({count})',
   'dashboard.playerCharacters': 'Players ({count})',
+  'dashboard.nonPlayerCharacters': 'NPCs ({count})',
   'dashboard.statblockScope': 'Statblocks shown',
   'dashboard.linkNote': 'Link a note to this map',
   'dashboard.closeScreen': 'Close DM screen',

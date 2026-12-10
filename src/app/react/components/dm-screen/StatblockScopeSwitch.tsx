@@ -16,9 +16,10 @@ interface StatblockScopeSwitchProps {
 /** Above the DM screen's statblocks: the fight's creatures, the player characters, or every creature on the map. */
 export function StatblockScopeSwitch({ scope, fightCount, playerCount, allCount, onChange }: StatblockScopeSwitchProps): React.ReactElement {
   const options: SegmentedOption<StatblockScope>[] = [
+    { value: 'all', label: t('dashboard.allCreatures', { count: allCount }) },
     ...(fightCount !== null ? [{ value: 'fight' as const, label: t('dashboard.thisFight', { count: fightCount }) }] : []),
     ...(playerCount !== null ? [{ value: 'players' as const, label: t('dashboard.playerCharacters', { count: playerCount }) }] : []),
-    { value: 'all', label: t('dashboard.allCreatures', { count: allCount }) },
+    ...(playerCount !== null ? [{ value: 'npcs' as const, label: t('dashboard.nonPlayerCharacters', { count: allCount - playerCount }) }] : []),
   ];
   return (
     <SegmentedControl
