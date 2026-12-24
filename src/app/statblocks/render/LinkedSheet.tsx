@@ -38,6 +38,8 @@ export interface LinkedSheetProps {
   onChooseTemplate?: ((path: string) => void) | undefined;
   /** A press on a Counters pip writes the note (a vault note's hover preview, the DM screen); native statblocks only. */
   pressableCounters?: boolean | undefined;
+  /** FILL IN LATER */
+  simpleView?: boolean | undefined;
   className?: string | undefined;
 }
 
@@ -85,7 +87,7 @@ function useTokenContext(app: App, tokens: TokenVitals[], definitions: readonly 
 
 /** A statblock drawn with its template (or the auto template) through `StatblockSheet`. */
 export function LinkedSheet({
-  app, statblock, variant, tokens, viewId, originContext, tokenActions, onChooseTemplate, pressableCounters, className,
+  app, statblock, variant, tokens, viewId, originContext, tokenActions, onChooseTemplate, pressableCounters, simpleView, className,
 }: LinkedSheetProps): React.JSX.Element {
   const token = useTokenContext(app, tokens, tokenActions?.definitions);
   // The DM screen draws as boxes and names what the template's Track blocks and Scores slots do.
@@ -108,6 +110,7 @@ export function LinkedSheet({
       sourcePath={statblock.path}
       header={<TemplateNotice statblock={statblock} onChooseTemplate={onChooseTemplate} />}
       footer={footer}
+      simpleView={simpleView}
     />
   );
   return (

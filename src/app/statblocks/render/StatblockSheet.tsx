@@ -61,6 +61,8 @@ export interface StatblockSheetProps {
    * "Add to next roll" switches are drawn inert. Default `live`: they arm the statblock's values.
    */
   rollBonuses?: 'live' | 'preview' | undefined;
+  /** Fill In Later */
+  simpleView?: boolean | undefined
 }
 
 /**
@@ -90,6 +92,7 @@ export function StatblockSheet({
   folded,
   reveal = null,
   rollBonuses = 'live',
+  simpleView = false
 }: StatblockSheetProps): React.JSX.Element {
   const state = useMemo(
     () => sheetState({ template, record: fields, lookups, mode, token, folded }),
@@ -137,10 +140,12 @@ export function StatblockSheet({
             <div className="atlas-statblock-body">
               {header}
               <StatblockHeader template={template} />
-              <SheetRecoverySlot />
-              <div className="atlas-sb-columns" style={columns}>
-                <BlockList blocks={template.layout.blocks} />
-              </div>
+
+              {!simpleView && <>
+                <SheetRecoverySlot />
+                <div className="atlas-sb-columns" style={columns}>
+                  <BlockList blocks={template.layout.blocks} />
+                </div></>}
               {footer}
             </div>
             {rollMenu}

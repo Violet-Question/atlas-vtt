@@ -11,6 +11,7 @@ import { useAtlasUI } from '../../root/AtlasUIContext';
 import { useAtlasStore } from '../../ViewStoreContext';
 import { StatblockFeeds } from './StatblockFeeds';
 import type { LoadedStatblock } from './useDMScreenStatblocks';
+import { SwitchSetting } from 'src/app/statblocks/editor/template-editor/inspector/InspectorControls';
 
 interface DMStatblocksPaneProps {
   app: App;
@@ -19,21 +20,30 @@ interface DMStatblocksPaneProps {
   scopeSwitch: React.ReactNode;
   loading: boolean;
   onClose: () => void;
+  simpleView: boolean;
+  onSimpleViewChange: (enabled: boolean) => void;
 }
 
 /** Left side of the DM screen's first page: the statblocks of the tokens on the map. */
-export function DMStatblocksPane({ app, shown, scopeSwitch, loading, onClose }: DMStatblocksPaneProps): React.JSX.Element {
+export function DMStatblocksPane({ app, shown, scopeSwitch, loading, onClose, simpleView, onSimpleViewChange }: DMStatblocksPaneProps): React.JSX.Element {
   const { view } = useAtlasUI();
   const tokens = useAtlasStore((state) => state.objects?.tokens || {});
   const updateToken = useAtlasStore((state) => state.updateToken);
   const definitions = useMapResources();
+
   return (
     <div className="atlas-dm-statblocks-section">
       {loading ? (
         <div className="atlas-dm-loading">{t('dashboard.loading')}</div>
       ) : (
         <div className="atlas-dm-statblocks-grid">
-          {scopeSwitch}
+          <div className="atlas-dm-statblock-controls">
+            {scopeSwitch}
+            <div className="atlas-dm-statblock-test-switch">
+              <SwitchSetting label="Simple View" value={simpleView} onChange={onSimpleViewChange} />
+            </div>
+          </div>
+
           {shown.length > 0 && (
             <StatblockFeeds>
               {shown.map(([path, statblock]) => (
@@ -57,6 +67,7 @@ export function DMStatblocksPane({ app, shown, scopeSwitch, loading, onClose }: 
                         onClose();
                       },
                     }}
+                    simpleView={simpleView}
                   />
                 </StatblockFeedMenu>
               ))}

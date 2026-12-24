@@ -72,6 +72,7 @@ export default function DMScreen({ isOpen, onClose }: DMScreenProps): React.JSX.
   const coarse = useCoarsePointer();
   const { statblocks, loading } = useDMScreenStatblocks(isOpen, app, { viewId: view?.viewId, mapPath, mapLoaded, isMapLoading, tokens });
   const { shown, scopeSwitch } = useFightStatblocks(statblocks, tokens);
+  const [simpleView, setSimpleView] = useState(false);
   const [contentReady, setContentReady] = useState(false);
   const [closing, setClosing] = useState(false);
   const screenRef = useRef<HTMLDivElement>(null);
@@ -212,7 +213,15 @@ export default function DMScreen({ isOpen, onClose }: DMScreenProps): React.JSX.
         <div className="atlas-dm-screen-stage" data-turning={leaving !== null || undefined}>
           {/* Stays mounted while hidden: the note's editor needs its own cleanup, and statblocks are not loaded twice. */}
           <div className="atlas-dm-screen-content atlas-dm-page" {...pageProps('statblocks')}>
-            <DMStatblocksPane app={app} shown={shown} scopeSwitch={scopeSwitch} loading={loading} onClose={handleClose} />
+            <DMStatblocksPane
+              app={app}
+              shown={shown}
+              scopeSwitch={scopeSwitch}
+              loading={loading}
+              onClose={handleClose}
+              simpleView={simpleView}
+              onSimpleViewChange={setSimpleView}
+            />
             <DMNotePane app={app} shown={statblocksOpened} onNoteFocus={() => setIsNoteFocused(true)} onCloseThen={closeThen} />
           </div>
           {soundOpened && (
