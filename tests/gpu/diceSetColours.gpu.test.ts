@@ -2,7 +2,7 @@ import '../setup/obsidianDom';
 import { describe, expect, it } from 'vitest';
 import { DiceGpu } from '../../src/app/dice3d/DiceGpu';
 import { DiceRenderer, type StageDie } from '../../src/app/dice3d/DiceRenderer';
-import { seededRandom } from '../../src/app/dice3d/atlasCell';
+import { CELL, atlasLayout, seededRandom } from '../../src/app/dice3d/atlasCell';
 import { loadDiceArtwork } from '../../src/app/dice3d/dieArtwork';
 import { colouredAtlasCount } from '../../src/app/dice3d/dieColours';
 import type { DieSides } from '../../src/app/dice3d/dieGeometry';
@@ -90,7 +90,42 @@ function textureBytes(image: { width: number; height: number }): number {
   return Math.round(image.width * image.height * 4 * (4 / 3));
 }
 
+function atlasFacePixels(image: HTMLCanvasElement, face: number): Uint8ClampedArray {
+  const geometry = dieGeometry(6);
+  const index = faceIndexForValue(geometry, face);
+  const { cols } = atlasLayout(6);
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  const size = 128;
+  const x = col * CELL + (CELL - size) / 2;
+  const y = row * CELL + (CELL - size) / 2;
+  const context = document.createElement('canvas').getContext('2d')!;
+  context.canvas.width = size;
+  context.canvas.height = size;
+  context.drawImage(image, x, y, size, size, 0, 0, size, size);
+  return context.getImageData(0, 0, size, size).data;
+}
+
 describe('dice in the colours of their set', () => {
+  it('draws separate Plot artwork in distinct d6 atlas faces', async () => {
+    await loadDiceArtwork();
+    const plain = dieAssets(6);
+    const plot = dieAssets(6, undefined, 'plot');
+    const image = plot.material.map!.image as HTMLCanvasElement;
+    const complication = atlasFacePixels(image, 1);
+    const opportunity = atlasFacePixels(image, 5);
+    let difference = 0;
+    for (let i = 0; i < complication.length; i += 4) {
+      difference += Math.abs(complication[i]! - opportunity[i]!);
+      difference += Math.abs(complication[i + 1]! - opportunity[i + 1]!);
+      difference += Math.abs(complication[i + 2]! - opportunity[i + 2]!);
+    }
+
+    expect(difference).toBeGreaterThan(100000);
+    expect(plot).not.toBe(plain);
+    expect(plot.geometry).toBe(plain.geometry);
+  });
+
   it('draw a die in its colour, and one without a colour in the dice look', async () => {
     await loadDiceArtwork();
     const gpu = new DiceGpu(document.createElement('canvas'));

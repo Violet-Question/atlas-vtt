@@ -109,6 +109,23 @@ export function rollBreakdown(result: DiceRollResult, scene: DiceScene): string 
   const diceTotal = result.total - result.modifiers;
   const plain = result.rolls.every((roll) => !roll.rerolled && !roll.dropped);
 
+  const plot = shown.find((roll) => roll.custom === 'plot');
+  if (plot) {
+    const ordinary = shown.filter((roll) => roll.custom !== 'plot');
+    const ordinaryText = `${diceSum(ordinary)}${suffix}`.trim();
+    const plotModifier = plot.modifier ?? plot.value;
+    const base = plotModifier === 0
+      ? ordinaryText || '0'
+      : `${ordinaryText}${modifierText(plotModifier)}`.trim();
+    if (plot.outcome === 'complication') {
+      return `${base} (${t('diceRoll.plotComplication')})`;
+    }
+    if (plot.outcome === 'opportunity') {
+      return `${base} (${t('diceRoll.plotOpportunity')})`;
+    }
+    return `${base} (${t('diceRoll.plotNoResult')})`;
+  }
+
   if (scene.plan[0]?.role === 'tens') {
     const value = kept[0]?.value ?? 0;
     return t('diceRoll.tensUnits', { tens: String(Math.floor((value % 100) / 10) * 10).padStart(2, '0'), units: String(value % 10), modifier: suffix });
@@ -126,6 +143,7 @@ export function rollBreakdown(result: DiceRollResult, scene: DiceScene): string 
 /** Whether a breakdown line will show, known before landing so the panel never grows. */
 export function hasBreakdown(result: DiceRollResult, scene: DiceScene): boolean {
   return result.advantage !== undefined
+    || countedRolls(result).some((roll) => roll.custom === 'plot')
     || scene.plan[0]?.role === 'tens'
     || scene.plan.some((die) => die.fold !== undefined)
     || countedRolls(result).length > 1

@@ -6,7 +6,7 @@
 import type { DieAnim } from './dieMotion';
 import type { SparkBurst } from './sparks';
 
-export type Crit = 'high' | 'low' | null;
+export type Crit = 'high' | 'low' | 'complication' | 'opportunity' | null;
 
 /** Ember colours: hot core, cold ash, one pair per occasion. */
 const EMBER = {
@@ -14,6 +14,8 @@ const EMBER = {
   land: { hot: 0xffe9b8, cool: 0xc78a3a },
   high: { hot: 0xfffbe8, cool: 0xd9b45c },
   low: { hot: 0xffb08a, cool: 0x7a2f22 },
+  opportunity: { hot: 0xe8f7ff, cool: 0x4b91c4 },
+  complication: { hot: 0xffb08a, cool: 0x7a2f22 },
 } as const;
 
 /**
@@ -65,10 +67,15 @@ export function wallSparks(die: DieAnim): SparkBurst | null {
  * between said nothing that was not already said twice.
  */
 export function landingSparks(die: DieAnim, crit: Crit): SparkBurst {
-  const grand = crit === 'high';
-  const ember = crit === 'high' ? EMBER.high : crit === 'low' ? EMBER.low : EMBER.land;
+  const grand = crit === 'high' || crit === 'opportunity';
+  const low = crit === 'low' || crit === 'complication';
+  const ember = grand
+    ? (crit === 'opportunity' ? EMBER.opportunity : EMBER.high)
+    : low
+      ? (crit === 'complication' ? EMBER.complication : EMBER.low)
+      : EMBER.land;
   return {
-    count: grand ? 150 : crit === 'low' ? 52 : 84,
+    count: grand ? 150 : low ? 52 : 84,
     at: [die.p[0], die.p[1] + die.radius * 0.1, die.p[2]],
     dir: [0, 1, 0],
     spread: grand ? 0.8 : 0.9,

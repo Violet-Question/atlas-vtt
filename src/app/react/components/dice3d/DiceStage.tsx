@@ -11,7 +11,7 @@ import { stagePixelRatio, type DiceRenderer, type StageDie } from '../../../dice
 import { borrowStage, returnStage } from '../../../dice3d/stagePool';
 import { getDomHost } from '../../../host/dom';
 import { bank, burst, rattle, rollEnd, rollStart } from '../../../dice3d/audio/diceSounds';
-import type { DiceCrit } from '../../../tools/diceCrit';
+import type { Crit } from '../../../dice3d/impactSparks';
 import type { ThrowStyle } from '../../../dice3d/diceDisplay';
 
 export interface DiceStageHandle {
@@ -25,7 +25,7 @@ export interface DiceStageHandle {
 interface DiceStageProps {
   scene: DiceScene;
   /** Known before landing: the burst has to fire the moment the dice touch down. */
-  crit: DiceCrit;
+  crit: Crit;
   onSettled: () => void;
   /** Throws without a sound, e.g. in the player window while the DM's window plays it. */
   muted: boolean;

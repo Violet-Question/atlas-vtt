@@ -25,7 +25,7 @@ import type { DiceGpu } from './DiceGpu';
 import type { DieSides } from './dieGeometry';
 import { releaseColoured, retainColoured, type ColourableAssets } from './dieColours';
 import { dieAssets } from './dieMesh';
-import type { FaceNumbers } from './dieArtwork';
+import type { FaceArtwork } from './dieArtwork';
 import type { DieRole } from './diceScene';
 import { DroppedDice } from './droppedDice';
 import type { DieAnim } from './dieMotion';
@@ -61,8 +61,10 @@ function place(mesh: THREE.Mesh, anim: DieAnim): boolean {
 }
 
 /** How a planned die's faces are numbered. */
-function numbersOf(die: PlannedBody): FaceNumbers {
-  return die.role === 'tens' ? 'tens' : 'plain';
+function numbersOf(die: PlannedBody): FaceArtwork {
+  if (die.role === 'tens') return 'tens';
+  if (die.artwork === 'plot') return 'plot';
+  return 'plain';
 }
 
 /** A length in CSS pixels as whole device pixels, as a canvas counts them. */
@@ -82,6 +84,7 @@ export interface PlannedBody {
   role?: DieRole | undefined;
   colour?: string | undefined;
   dropped?: boolean | undefined;
+  artwork?: 'plot';
 }
 
 export class DiceRenderer {

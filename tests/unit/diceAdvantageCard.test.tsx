@@ -20,6 +20,26 @@ const advantaged: DiceRollResult = {
 };
 
 describe('a roll made with advantage, on its card', () => {
+  it('shows a Plot modifier and outcome instead of the rolled face', () => {
+    const plot: DiceRollResult = {
+      id: 'plot',
+      timestamp: 0,
+      formula: '1d20+5 plot',
+      modifiers: 5,
+      total: 26,
+      advantage: 'advantage',
+      rolls: [
+        { die: 'd20', value: 11, max: 20, dropped: true },
+        { die: 'd20', value: 11, max: 20 },
+        { die: 'dp', value: 4, max: 6, actual: 2, custom: 'plot', outcome: 'complication', modifier: 4 },
+      ],
+    };
+
+    const el = card(plot);
+    expect(el.querySelector('.atlas-rolled-dice')?.textContent?.replace(/\u00a0/g, ' '))
+      .toBe('(11) (dropped) · 11 · +4 (Complication) + 5');
+  });
+
   it('names the side and lists its dice, the kept one in bold and the dropped one lighter in brackets', () => {
     const el = card(advantaged);
     expect(el.querySelector('.atlas-dice-toast__formula')?.textContent).toBe('1d20+5 · Advantage');

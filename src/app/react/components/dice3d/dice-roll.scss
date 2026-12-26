@@ -88,6 +88,14 @@ $dice-roll-engraving-fade: radial-gradient(ellipse 74% 74% at 50% 50%, #000 38%,
     --atlas-dice-accent: var(--color-red);
   }
 
+  &--plot-complication {
+    --atlas-dice-accent: var(--color-red);
+  }
+
+  &--plot-opportunity {
+    --atlas-dice-accent: var(--color-blue);
+  }
+
   // On a light surface the theme's gold falls below 3:1, so the crit ink is darkened towards the text.
   .theme-light & {
     --atlas-dice-crit-ink: color-mix(in oklch, var(--atlas-dice-accent) 50%, var(--text-normal));
@@ -274,7 +282,9 @@ $dice-roll-engraving-fade: radial-gradient(ellipse 74% 74% at 50% 50%, #000 38%,
 
 // Written out: `.parent &` would put the parent before the .atlas-vtt-plugin namespace.
 .atlas-dice-roll--crit-success .atlas-dice-roll__total,
-.atlas-dice-roll--crit-fail .atlas-dice-roll__total {
+.atlas-dice-roll--crit-fail .atlas-dice-roll__total,
+.atlas-dice-roll--plot-complication .atlas-dice-roll__total,
+.atlas-dice-roll--plot-opportunity .atlas-dice-roll__total {
   color: var(--atlas-dice-crit-ink);
 }
 

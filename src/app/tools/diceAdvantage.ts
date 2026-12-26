@@ -9,7 +9,7 @@ import type { AdvantageRule, AdvantageSide, RollingDice } from '../types/diceSet
 import { completeFormula } from './completeFormula';
 import type { DieLook } from './diceFormula';
 import { checkFormula } from './formulaChecks';
-import { writtenSide } from './writtenAdvantage';
+import { writtenSuffixes } from './writtenAdvantage';
 import type { DiceTerm, FormulaError, FormulaNode, FormulaTerm, ParsedFormula } from './formulaTypes';
 
 export const ADVANTAGE_SIDES: readonly AdvantageSide[] = ['advantage', 'disadvantage'];
@@ -51,8 +51,9 @@ export function setDiceTerm(terms: readonly FormulaTerm[], rules: RollingDice): 
  * set's dice. A side the formula writes (`adv`) leaves the other side to ask for, which cancels it.
  */
 export function advantageSidesFor(formula: string, rules: RollingDice): AdvantageSide[] {
-  const complete = completeFormula(writtenSide(formula).formula, rules);
-  return complete.ok && setDiceTerm(complete.parsed.terms, rules) !== null ? ruledSides(rules) : [];
+  const suffixes = writtenSuffixes(formula);
+  const complete = suffixes.valid ? completeFormula(suffixes.formula, rules) : null;
+  return complete?.ok === true && setDiceTerm(complete.parsed.terms, rules) !== null ? ruledSides(rules) : [];
 }
 
 /** What advantage made of a roll: the terms to roll and the dice's looks, and the rules their explosions follow. */

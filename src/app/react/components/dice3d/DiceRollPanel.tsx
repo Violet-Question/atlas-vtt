@@ -17,6 +17,7 @@ import { useTotalCarry } from './useTotalCarry';
 import { listsDice, RolledDiceLine } from '../dice/RolledDiceLine';
 import { modifierSteps } from '../../../tools/namedModifiers';
 import { t } from '../../../i18n';
+import type { Crit } from '../../../dice3d/impactSparks';
 import { useElementHeight } from '../../hooks/useElementHeight';
 
 interface DiceRollPanelProps {
@@ -147,7 +148,13 @@ export function DiceRollPanel({ result, presentation, audience, scene, compact: 
   // and a pointer over the panel holds it.
   useLingerTimer(leaving ? null : lingerMs(landed, 1 + chainDepth(scene.plan)), close, hovered);
 
-  const crit = landed ? result.crit ?? null : null;
+  const plotOutcome = result.rolls.find((roll) => roll.custom === 'plot')?.outcome;
+  const verdict: Crit = plotOutcome === 'complication'
+    ? 'complication'
+    : plotOutcome === 'opportunity'
+      ? 'opportunity'
+      : result.crit ?? null;
+  const crit = landed ? verdict : null;
   const label = withSide(rollLabel(result), result);
   const formulaTitle = titledByFormula(result);
   // The resting dice's field in a shrunk row, shaped like their layout.
@@ -176,6 +183,8 @@ export function DiceRollPanel({ result, presentation, audience, scene, compact: 
         leaving && 'atlas-dice-roll--leaving',
         crit === 'high' && 'atlas-dice-roll--crit-success',
         crit === 'low' && 'atlas-dice-roll--crit-fail',
+        crit === 'complication' && 'atlas-dice-roll--plot-complication',
+        crit === 'opportunity' && 'atlas-dice-roll--plot-opportunity',
       )}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
@@ -259,7 +268,7 @@ export function DiceRollPanel({ result, presentation, audience, scene, compact: 
           onSettled={() => {
             setLanded(true);
             // The verdict belongs to the roll being watched; a displaced one reports silently.
-            if (!muted && !displaced.current) reveal(result.crit ?? null);
+            if (!muted && !displaced.current) reveal(verdict);
           }}
           label={shown === null ? t('diceRoll.rolling', { formula: shownFormula(result.formula) }) : t('diceRoll.rolled', { label, total: String(shown) })}
           className="atlas-dice-roll__stage"

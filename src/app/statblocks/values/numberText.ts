@@ -6,7 +6,7 @@
  */
 
 import { parseRating } from '../../creatures/creatureValues';
-import { writtenSide } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenAdvantage';
 import type { FieldValue } from '../model/templateTypes';
 
 /** A Unicode minus (U+2212) or an en dash typed for one. */
@@ -46,7 +46,9 @@ export function numericValue(value: FieldValue | undefined): number | null {
  */
 export function referenceNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  return typeof value === 'string' ? parseNumberText(writtenSide(value).formula) : null;
+  if (typeof value !== 'string') return null;
+  const suffixes = writtenSuffixes(value);
+  return parseNumberText(suffixes.valid ? suffixes.formula : value);
 }
 
 /** The number a rating stands for when the text is only a rating ("1/4", "½", "3"); null otherwise. */

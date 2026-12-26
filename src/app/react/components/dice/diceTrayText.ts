@@ -3,7 +3,7 @@
  * a modifier is written anew (`2d6 + 1d20 − 3`); one the GM typed for itself
  * (`4d6kh3 + 2`) is changed only where a click changes it, and keeps the rest.
  */
-import { changedBeforeSide, writtenSide } from '../../../tools/writtenAdvantage';
+import { changedBeforeSide, writtenSuffixes } from '../../../tools/writtenAdvantage';
 import { MINUS, dieCountOf, modifierSuffix, readTray, writeTray, type TrayDie } from './diceTrayPool';
 
 /** The formula as the parser reads it: the tray writes a true minus sign, the parser reads the hyphen. */
@@ -16,7 +16,8 @@ const TRAILING_MODIFIER = /\s*([+\-−])\s*(\d+)\s*$/;
 
 /** The number at the formula's end (`2d6 + 3` gives 3, `4d6kh3 − 1` gives −1), else 0. */
 export function modifierOf(written: string): number {
-  const text = writtenSide(written).formula;
+  const suffixes = writtenSuffixes(written);
+  const text = suffixes.valid ? suffixes.formula : written;
   const simple = readTray(text);
   if (simple) return simple.modifier;
   const trailing = TRAILING_MODIFIER.exec(text);
@@ -84,7 +85,8 @@ function dieChanged(text: string, sides: TrayDie, delta: number, presets: readon
  * which the row's dice never count or grow.
  */
 export function presetTerm(formula: string): string {
-  return `(${writtenSide(formula).formula.trim()})`;
+  const suffixes = writtenSuffixes(formula);
+  return `(${(suffixes.valid ? suffixes.formula : formula).trim()})`;
 }
 
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -104,7 +106,8 @@ const BLANK = '#';
  */
 export function withoutPresetTerms(text: string, formulas: readonly string[]): string {
   // The terms are read before a side written last, which stays as it is
-  const before = writtenSide(text).formula;
+  const suffixes = writtenSuffixes(text);
+  const before = suffixes.valid ? suffixes.formula : text;
   let blanked = before;
   for (const formula of formulas) {
     const term = presetTerm(formula);
@@ -118,7 +121,9 @@ export function withoutPresetTerms(text: string, formulas: readonly string[]): s
 
 /** How many times a saved roll stands in the tray's formula: the badge on its place in the row. */
 export function presetCount(text: string, formula: string): number {
-  return termPlaces(writtenSide(text).formula, presetTerm(formula)).length;
+  const suffixes = writtenSuffixes(text);
+  const formulaText = suffixes.valid ? suffixes.formula : text;
+  return termPlaces(formulaText, presetTerm(formula)).length;
 }
 
 /**
@@ -128,12 +133,29 @@ export function presetCount(text: string, formula: string): number {
  */
 export function withPreset(text: string, formula: string, delta: 1 | -1): string {
   const changed = changedBeforeSide(text, (written) => presetChanged(written, formula, delta));
-  const side = writtenSide(formula).word;
-  if (side === '') return changed;
-  const now = writtenSide(changed);
-  if (delta > 0) return now.word === '' ? `${changed.trimEnd()} ${side}`.trim() : changed;
+  const formulaSuffixes = writtenSuffixes(formula);
+  if (!formulaSuffixes.valid) return changed;
+  const suffix = [
+    ...(formulaSuffixes.sideWord === '' ? [] : [formulaSuffixes.sideWord]),
+    ...(formulaSuffixes.plotWord === '' ? [] : [formulaSuffixes.plotWord]),
+  ].join(' ');
+  if (suffix === '') return changed;
+  const now = writtenSuffixes(changed);
+  if (!now.valid) return changed;
+  if (delta > 0) {
+    const nowSuffix = [
+      ...(now.sideWord === '' ? [] : [now.sideWord]),
+      ...(now.plotWord === '' ? [] : [now.plotWord]),
+    ].join(' ');
+    return nowSuffix === '' ? `${changed.trimEnd()} ${suffix}`.trim() : changed;
+  }
   // ponytail: a side typed by hand that matches goes with the roll's last copy too; telling them apart needs the tray to remember who wrote it
-  const gone = presetCount(changed, formula) === 0 && now.word.toLowerCase() === side.toLowerCase();
+  const nowSuffix = [
+    ...(now.sideWord === '' ? [] : [now.sideWord]),
+    ...(now.plotWord === '' ? [] : [now.plotWord]),
+  ].join(' ');
+  const gone = presetCount(changed, formula) === 0
+    && nowSuffix.toLowerCase() === suffix.toLowerCase();
   return gone ? now.formula.trimEnd() : changed;
 }
 

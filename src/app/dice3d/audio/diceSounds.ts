@@ -162,7 +162,7 @@ const CHIME_STEP = 0.07;
  * is not an object falling but an announcement, which may hit a note and must
  * hit the same one every time. So it is the only sound without a random number.
  */
-export function reveal(crit: 'high' | 'low' | null): void {
+export function reveal(crit: 'high' | 'low' | 'complication' | 'opportunity' | null): void {
   const c = audio();
   if (c === null) return;
   // Like the fall: rather a blink late than never. The chime reads
@@ -170,7 +170,7 @@ export function reveal(crit: 'high' | 'low' | null): void {
   if (!whenReady(() => reveal(crit))) return;
   const rand = Math.random();
 
-  if (crit === 'high') {
+  if (crit === 'high' || crit === 'opportunity') {
     const now = c.currentTime;
     CHIME.forEach((ratio, i) => {
       const hz = CHIME_ROOT * ratio;
@@ -203,7 +203,7 @@ export function reveal(crit: 'high' | 'low' | null): void {
     return;
   }
 
-  if (crit === 'low') {
+  if (crit === 'low' || crit === 'complication') {
     voice({
       urls: POOLS.soft,
       rate: 0.5 + rand * 0.22,

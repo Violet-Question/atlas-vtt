@@ -23,6 +23,20 @@ describe('getDiceCrit', () => {
     expect(getDiceCrit([die(20, 20, true)], D20)).toBeNull();
   });
 
+  it('ignores Plot dice while finding ordinary critical dice', () => {
+    const plot: RolledDie = {
+      die: 'dp',
+      value: 2,
+      max: 6,
+      actual: 1,
+      custom: 'plot',
+      outcome: 'complication',
+      modifier: 2,
+    };
+    expect(getDiceCrit([die(20, 20), plot], D20)).toBe('high');
+    expect(getDiceCrit([die(20, 1), plot], D20)).toBe('low');
+  });
+
   it('is never critical for a mixed pool: only the default dice alone, with constants, can be', () => {
     expect(getDiceCrit([die(8, 8), die(20, 20)], D20)).toBeNull();
     expect(getDiceCrit([die(20, 1), die(4, 3)], D20)).toBeNull();

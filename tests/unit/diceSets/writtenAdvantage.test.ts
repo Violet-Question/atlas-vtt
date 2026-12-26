@@ -6,7 +6,7 @@ import { slotAlone } from '../../../src/app/react/components/dice/diceTraySlots'
 import { modifierOf, presetCount, withDie, withModifier, withPreset } from '../../../src/app/react/components/dice/diceTrayText';
 import { advantageSidesFor, ruledSides } from '../../../src/app/tools/diceAdvantage';
 import { DiceTool, rollDiceFormula, type DiceRollInputs } from '../../../src/app/tools/DiceTool';
-import { combinedSide, writtenSide } from '../../../src/app/tools/writtenAdvantage';
+import { combinedSide, writtenSide, writtenSuffixes } from '../../../src/app/tools/writtenAdvantage';
 import type { DiceSet } from '../../../src/app/types/diceSetTypes';
 import { EventEmitter } from '../../../src/app/utils/typedEmitter';
 
@@ -36,6 +36,23 @@ const values = (rolls: ReadonlyArray<{ value: number; dropped?: true }>): Array<
   rolls.map((roll) => (roll.dropped ? `(${roll.value})` : roll.value));
 
 describe('reading the side a formula writes', () => {
+  it('reads Plot and advantage suffixes in either order', () => {
+    expect(writtenSuffixes('1d20+5 adv plot')).toMatchObject({
+      formula: '1d20+5',
+      side: 'advantage',
+      plot: true,
+      valid: true,
+    });
+    expect(writtenSuffixes('1d20+5 plot adv')).toMatchObject({
+      formula: '1d20+5',
+      side: 'advantage',
+      plot: true,
+      valid: true,
+    });
+    expect(writtenSuffixes('1d20+5 adv adv plot').valid).toBe(false);
+    expect(writtenSuffixes('1d20+5 plot plot adv').valid).toBe(false);
+  });
+
   it('reads adv and dis as the last word, in any case, and the word alone', () => {
     expect(writtenSide('1d20+5 adv')).toEqual({ formula: '1d20+5', side: 'advantage', word: 'adv' });
     expect(writtenSide('+3  DIS ')).toEqual({ formula: '+3', side: 'disadvantage', word: 'DIS' });
@@ -57,6 +74,24 @@ describe('reading the side a formula writes', () => {
 });
 
 describe('rolling a formula that writes its side', () => {
+  it('adds a Plot die after written advantage in either suffix order', () => {
+    const first = rollDiceFormula('1d20+5 adv plot', d20, inputs([4, 20], [17, 20], [1, 6]))!;
+    expect(first.advantage).toBe('advantage');
+    expect(first.formula).toBe('1d20+5 plot');
+    expect(first.total).toBe(24);
+    expect(first.rolls.at(-1)).toMatchObject({
+      die: 'dp',
+      actual: 1,
+      value: 2,
+      outcome: 'complication',
+    });
+
+    const second = rollDiceFormula('1d20+5 plot adv', d20, inputs([4, 20], [17, 20], [2, 6]))!;
+    expect(second.advantage).toBe('advantage');
+    expect(second.formula).toBe('1d20+5 plot');
+    expect(second.total).toBe(26);
+  });
+
   it('rolls by the set rule: 2d20 keeping the best, the worst for dis', () => {
     const up = rollDiceFormula('1d20+5 adv', d20, inputs([4, 20], [17, 20]))!;
     expect(values(up.rolls)).toEqual(['(4)', 17]);

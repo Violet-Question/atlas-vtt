@@ -1,5 +1,5 @@
 import { parseFormula } from './parseFormula';
-import { writtenSide } from './writtenAdvantage';
+import { writtenSuffixes } from './writtenAdvantage';
 
 /**
  * Whether Atlas's dice tool rolls a formula as it stands: it parses, and holds at least one die. A side
@@ -9,6 +9,7 @@ import { writtenSide } from './writtenAdvantage';
  * on the GM's screen, which is never for a player or a controller to cause.
  */
 export function rollableFormula(formula: string): boolean {
-  const parsed = parseFormula(writtenSide(formula).formula);
-  return parsed.ok && parsed.terms.some((term) => term.kind === 'dice' && term.count > 0);
+  const suffixes = writtenSuffixes(formula);
+  const parsed = suffixes.valid ? parseFormula(suffixes.formula) : null;
+  return parsed?.ok === true && parsed.terms.some((term) => term.kind === 'dice' && term.count > 0);
 }

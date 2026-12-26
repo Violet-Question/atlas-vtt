@@ -12,7 +12,7 @@
 
 import * as THREE from 'three';
 
-import { buildColouredMap, diceArtworkReady, loadDiceArtwork, type FaceNumbers } from './dieArtwork';
+import { buildColouredMap, diceArtworkReady, loadDiceArtwork, plotArtworkReady, type FaceArtwork } from './dieArtwork';
 import { parseHex } from './diceLook';
 import type { DieSides } from './dieGeometry';
 import { activeLook, resolveLook, type ResolvedLook } from './dieSkin';
@@ -40,7 +40,7 @@ const coloured = new Map<string, ColouredEntry>();
 const retired = new WeakSet<THREE.Material>();
 let clock = 0;
 
-const keyOf = (sides: DieSides, colour: string, numbers: FaceNumbers): string => `${sides}|${numbers === 'plain' ? '' : `${numbers}|`}${colour.toLowerCase()}`;
+const keyOf = (sides: DieSides, colour: string, numbers: FaceArtwork): string => `${sides}|${numbers === 'plain' ? '' : `${numbers}|`}${colour.toLowerCase()}`;
 
 /** A coloured look as accent dice have it, in the active look's font. */
 function colouredLook(colour: string): ResolvedLook {
@@ -48,7 +48,7 @@ function colouredLook(colour: string): ResolvedLook {
 }
 
 /** The assets of a die of `sides` in `colour`, sharing `plain`'s body and relief (numbered alike). */
-export function colouredAssets(plain: ColourableAssets, sides: DieSides, colour: string, numbers: FaceNumbers = 'plain'): ColourableAssets {
+export function colouredAssets(plain: ColourableAssets, sides: DieSides, colour: string, numbers: FaceArtwork = 'plain'): ColourableAssets {
   const key = keyOf(sides, colour, numbers);
   const known = coloured.get(key);
   if (known) {
@@ -62,7 +62,8 @@ export function colouredAssets(plain: ColourableAssets, sides: DieSides, colour:
   coloured.set(key, { assets, users: 0, used: ++clock });
   // Faces painted before the artwork arrived are painted once more when it does.
   const font = activeLook().font;
-  if (!diceArtworkReady(font)) void loadDiceArtwork(font).then(() => assets.redraw());
+  const ready = numbers === 'plot' ? plotArtworkReady() : diceArtworkReady(font);
+  if (!ready) void loadDiceArtwork(font).then(() => assets.redraw());
   trim();
   return assets;
 }

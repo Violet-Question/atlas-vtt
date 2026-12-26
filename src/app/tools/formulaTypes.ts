@@ -50,12 +50,18 @@ export interface DiceTally {
   readonly when: Comparison;
 }
 
+export interface CustomDice {
+  readonly id: 'plot';
+  readonly faces: 6;
+}
+
 export interface DiceTerm {
   readonly kind: 'dice';
   readonly count: number;
   /** The highest face: 1 for a Fate die, whose faces are −1, 0 and +1. */
   readonly faces: number;
   readonly fate?: true;
+  readonly custom?: CustomDice;
   /** The term is subtracted: an odd number of minus signs leads to it. */
   readonly negative: boolean;
   readonly reroll?: DiceReroll;

@@ -4,11 +4,11 @@
  * explosion is something that happens, not something that was always there.
  */
 
-import type { DiceCrit } from '../tools/diceCrit';
 import type { DiePlan } from './diceScene';
 import { beginRoll, type DieAnim } from './dieMotion';
 import type { Rng } from './dieTour';
 import type { Quat } from './vectorMath';
+import type { Crit } from './impactSparks';
 
 /** Dice leave one after another, as from one hand, not in chorus. */
 const STAGGER = 0.075;
@@ -39,7 +39,7 @@ export function beginThrow(
 }
 
 /** How the die at `index` bursts when it lands: it exploded upwards, downwards, or not at all. */
-export function burstOf(plan: readonly DiePlan[], index: number): DiceCrit {
+export function burstOf(plan: readonly DiePlan[], index: number): Crit {
   const next = plan[index + 1];
   if (next?.follows !== index) return null;
   return next.subtracts ? 'low' : 'high';

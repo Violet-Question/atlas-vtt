@@ -58,6 +58,41 @@ describe('closing every roll', () => {
 });
 
 describe('panel text', () => {
+  it('labels Plot modifiers and outcomes in the breakdown', () => {
+    const complication = result('plot-1', [{
+      die: 'dp',
+      max: 6,
+      value: 2,
+      actual: 1,
+      custom: 'plot',
+      outcome: 'complication',
+      modifier: 2,
+    }]);
+    expect(rollBreakdown(complication, sceneFromRolls(complication.rolls)!)).toBe('+ 2 (Complication)');
+
+    const noResult = result('plot-3', [{
+      die: 'dp',
+      max: 6,
+      value: 0,
+      actual: 3,
+      custom: 'plot',
+      outcome: 'neutral',
+      modifier: 0,
+    }]);
+    expect(rollBreakdown(noResult, sceneFromRolls(noResult.rolls)!)).toBe('0 (No Plot Result)');
+
+    const opportunity = result('plot-5', [{
+      die: 'dp',
+      max: 6,
+      value: 0,
+      actual: 5,
+      custom: 'plot',
+      outcome: 'opportunity',
+      modifier: 0,
+    }]);
+    expect(rollBreakdown(opportunity, sceneFromRolls(opportunity.rolls)!)).toBe('0 (Opportunity)');
+  });
+
   it('names the action, never the creature: its portrait says who rolled', () => {
     expect(rollLabel(result('a', [d20(3)], 0, { type: 'statblock', tokenName: 'Goblin', abilityName: 'Scimitar' }))).toBe('Scimitar');
     expect(rollLabel(result('a', [d20(3)], 0, { type: 'statblock', tokenName: 'Goblin' }))).toBe('Roll');

@@ -47,6 +47,8 @@ export interface DiePlan {
   colour?: string;
   /** The roll did not keep the die (advantage's extra die): it fades once the roll lies. */
   dropped?: true;
+  /** Alternate dice artwork for custom dice. Unset: the dice uses the standard artwork. */
+  artwork?: 'plot';
 }
 
 /**
@@ -69,7 +71,10 @@ function isBody(sides: number): sides is DieSides {
   return (DIE_BODIES as number[]).includes(sides);
 }
 
-type SceneDie = Pick<RolledDie, 'max' | 'min' | 'value' | 'negative' | 'exploded' | 'rerolled' | 'colour' | 'dropped' | 'advantage' | 'sharedUnits'>;
+type SceneDie = Pick<RolledDie,
+  'max' | 'min' | 'value' | 'actual' | 'custom' | 'negative' | 'exploded' | 'rerolled'
+  | 'colour' | 'dropped' | 'advantage' | 'sharedUnits'
+>;
 
 /**
  * A percentile roll as d10s, tens and units for each d100. A d100 that shares
@@ -124,6 +129,7 @@ export function sceneFromRolls(rolled: readonly SceneDie[]): DiceScene | null {
   const plan: DiePlan[] = [];
   const faces: number[] = [];
   for (const roll of rolls) {
+    const displayed = roll.custom === 'plot' ? roll.actual ?? roll.value : roll.value;
     const follower = roll.exploded === true && plan.length > 0;
     if (roll.negative && !follower && !roll.advantage) return null;
     const chain = {
@@ -136,13 +142,19 @@ export function sceneFromRolls(rolled: readonly SceneDie[]): DiceScene | null {
     const mimic = MIMIC[roll.max];
     if (mimic !== undefined) {
       plan.push({ sides: mimic.body, role: 'plain', fold: mimic.fold, ...chain });
-      faces.push(roll.value * mimic.fold);
+      faces.push(displayed * mimic.fold);
       continue;
+    }
+
+    if (roll.custom === 'plot') {
+      plan.push({ sides: 6, role: 'plain', artwork: 'plot', ...chain, });
+      faces.push(displayed);
+      continue
     }
 
     if (!isBody(roll.max)) return null;
     plan.push({ sides: roll.max, role: 'plain', ...chain });
-    faces.push(roll.value);
+    faces.push(displayed);
   }
 
   if (plan.length > MAX_DICE) return null;

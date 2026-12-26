@@ -8,7 +8,7 @@
 import type { FieldRecord } from './fieldValues';
 import { readField } from './fieldValues';
 import { referenceNumber, roundForDisplay } from './numberText';
-import { writtenSide } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenAdvantage';
 import { DICE_AFTER, namesReference, readReference, type FieldLookup } from './references';
 import type { TemplateField } from '../model/templateTypes';
 
@@ -131,14 +131,20 @@ function filledValue(value: unknown, lookup: FieldLookup): unknown {
  */
 export function numberValue(value: unknown): unknown {
   if (typeof value !== 'string') return value;
-  const { formula, word } = writtenSide(value);
+  const suffixes = writtenSuffixes(value);
+  if (!suffixes.valid) return value;
+  const formula = suffixes.formula;
+  const suffix = [
+    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
+  ].join(' ');
   if (!NUMBER_SUM.test(formula.trim())) return value;
   const terms = formula.replace(/\s+/g, '').match(/[+-]?\d+(?:\.\d+)?/g) ?? [];
   const total = terms.reduce((sum, term) => sum + Number(term), 0);
   if (!Number.isFinite(total)) return value;
-  // ponytail: a lone number with its side (`+7 adv`) is kept as written, sign included
-  if (word === '') return roundForDisplay(total);
-  return terms.length > 1 ? `${roundForDisplay(total)} ${word}` : value;
+  // ponytail: a lone number with suffixes (`+7 adv plot`) is kept as written, sign included
+  if (suffix === '') return roundForDisplay(total);
+  return terms.length > 1 ? `${roundForDisplay(total)} ${suffix}` : value;
 }
 
 /** Every string inside a value, at any depth, in order. */

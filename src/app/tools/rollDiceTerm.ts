@@ -6,6 +6,7 @@
  * as Foundry VTT does.
  */
 
+import { rollPlotDie } from './customDice';
 import { meets } from './diceComparison';
 import { rollExplosions, rollFace, type Explosion } from './diceExplosion';
 import type { DieLook, RolledDie } from './diceFormula';
@@ -78,7 +79,7 @@ export function rollDiceTerm(
 ): RolledTerm {
   const dice: RolledDie[] = [];
   const base: RolledDie = {
-    die: term.fate ? 'dF' : `d${term.faces}`,
+    die: term.custom?.id === "plot" ? 'dp' : term.fate ? 'dF' : `d${term.faces}`,
     value: 0,
     max: term.faces,
     ...(term.fate && { min: -1 }),
@@ -95,7 +96,27 @@ export function rollDiceTerm(
       dice.push(sharedUnitsDie(first, random));
       continue;
     }
-    let value = faceOf(term, random);
+
+    const actual = faceOf(term, random);
+
+    if (term.custom?.id === 'plot') {
+      const plot = rollPlotDie(actual);
+
+      dice.push({
+        ...base,
+        die: 'dp',
+        max: 6,
+        value: plot.modifier,
+        actual: plot.actual,
+        custom: 'plot',
+        outcome: plot.outcome,
+        modifier: plot.modifier,
+      });
+
+      continue;
+    }
+
+    let value = actual;
     for (let n = 0; term.reroll && n < term.reroll.limit && meets(value, term.reroll.when); n++) {
       dice.push({ ...base, value, rerolled: true });
       value = faceOf(term, random);

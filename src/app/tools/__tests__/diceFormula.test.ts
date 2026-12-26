@@ -39,6 +39,28 @@ describe('keeping dice', () => {
 });
 
 describe('rollFormula', () => {
+  it.each([
+    [1, 'complication', 2],
+    [2, 'complication', 4],
+    [3, 'neutral', 0],
+    [4, 'neutral', 0],
+    [5, 'opportunity', 0],
+    [6, 'opportunity', 0],
+  ])('maps Plot face %i to %s with modifier %i', (actual, outcome, modifier) => {
+    const rolls = rollFormula('dp', faces([actual as number, 6]));
+    expect(rolls.rolls.map((roll) => ({
+      actual: roll.actual,
+      outcome: roll.outcome,
+      modifier: roll.modifier,
+      value: roll.value,
+    }))).toEqual([{
+      actual,
+      outcome,
+      modifier,
+      value: modifier,
+    }]);
+  });
+
   it('reads a signed dice term as dice, not as a modifier', () => {
     const result = rollFormula('d20+2d6', highest);
     expect(result.rolls.map((r) => r.die)).toEqual(['d20', 'd6', 'd6']);

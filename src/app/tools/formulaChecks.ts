@@ -15,6 +15,10 @@ export function lowestFace(term: Pick<DiceTerm, 'fate'>): number {
  * again, and a term keeps or drops at least one of its dice and at most all.
  */
 function modifierProblem(term: DiceTerm): boolean {
+  if (term.custom?.id === 'plot') {
+    return term.explode !== undefined || term.reroll !== undefined || term.keep !== undefined
+      || term.tally !== undefined || term.label !== undefined;
+  }
   if (term.fate && (term.explode !== undefined || term.reroll !== undefined)) return true;
   if (term.explode !== undefined && term.explode.highFaces >= term.faces) return true;
   const faces = term.faces - lowestFace(term) + 1;
@@ -28,8 +32,29 @@ function modifierProblem(term: DiceTerm): boolean {
  */
 function termBound(term: FormulaTerm): number {
   if (term.kind === 'constant') return term.value;
+  if (term.custom?.id === 'plot') return term.count * 4;
   const perDie = term.fate ? 1 : (term.tally ? 1 : term.faces) * (1 + MAX_EXPLOSIONS);
   return term.count * perDie;
+}
+
+function hasPlot(term: FormulaNode): boolean {
+  switch (term.kind) {
+    case 'term': return term.term.kind === 'dice' && term.term.custom?.id === 'plot';
+    case 'negate': return hasPlot(term.operand);
+    case 'operation': return hasPlot(term.left) || hasPlot(term.right);
+  }
+}
+
+function plotIsAdditive(term: FormulaNode): boolean {
+  if (!hasPlot(term)) return true;
+  switch (term.kind) {
+    case 'term': return true;
+    case 'negate': return false;
+    case 'operation':
+      return term.operator === '+'
+        && plotIsAdditive(term.left)
+        && plotIsAdditive(term.right);
+  }
 }
 
 /**
@@ -58,6 +83,9 @@ function bounds(node: FormulaNode): { size: number; parts: number } {
 export function checkFormula(expression: FormulaNode, terms: readonly FormulaTerm[]): FormulaErrorCode | null {
   if (terms.length > FORMULA_LIMITS.terms) return 'terms';
   const dice = terms.filter((term): term is DiceTerm => term.kind === 'dice');
+  const plot = dice.filter((term) => term.custom?.id === 'plot');
+  if (plot.some((term) => term.count !== 1 || term.negative)) return 'modifier';
+  if (plot.length > 1 || (plot.length === 1 && !plotIsAdditive(expression))) return 'modifier';
   if (dice.some((term) => !term.fate && (term.faces < 2 || term.faces > FORMULA_LIMITS.faces))) return 'faces';
   if (dice.reduce((sum, term) => sum + term.count, 0) > FORMULA_LIMITS.dice) return 'dice';
   if (dice.some(modifierProblem)) return 'modifier';

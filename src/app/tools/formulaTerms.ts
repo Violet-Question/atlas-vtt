@@ -12,7 +12,7 @@ import type { ConstantTerm, DiceKeep, DiceReroll, DiceTally, DiceTerm } from './
 
 export type TermDraft = Omit<DiceTerm, 'negative'> | Omit<ConstantTerm, 'negative'>;
 
-const DICE = /(\d{0,3})[dD](?:(\d{1,4})|(%)|([fF]))/y;
+const DICE = /(\d{0,3})[dD](?:(\d{1,4})|(%)|([fF])|([pP]))/y;
 const CONSTANT = /\d{1,4}/y;
 const REROLL = /r([or]?)(?:(<=|>=|<|>)?(\d{1,4}))?/y;
 const BANG = /!{1,2}(i|\d{1,2})?/y;
@@ -47,8 +47,8 @@ export function readTerm(text: string, at: number): { term: TermDraft; end: numb
     return { term, end: label ? LABEL.lastIndex : CONSTANT.lastIndex };
   }
 
-  const [, count, sides, percent, fate] = dice;
-  const faces = fate ? 1 : percent ? 100 : Number(sides);
+  const [, count, sides, percent, fate, plot] = dice;
+  const faces = plot ? 6 : fate ? 1 : percent ? 100 : Number(sides);
   let cursor = DICE.lastIndex;
   const next = (pattern: RegExp): RegExpExecArray | null => {
     const match = matchAt(pattern, text, cursor);
@@ -67,6 +67,7 @@ export function readTerm(text: string, at: number): { term: TermDraft; end: numb
     count: Number(count || '1'),
     faces,
     ...(fate && { fate: true as const }),
+    ...(plot && { custom: { id: 'plot', faces: 6 } }),
     ...(reroll && { reroll: readReroll(reroll) }),
     ...(explosion && { explode: readExplosion(explosion, faces) }),
     ...(keep && { keep: readKeep(keep) }),

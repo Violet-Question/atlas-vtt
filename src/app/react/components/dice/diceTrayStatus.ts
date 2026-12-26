@@ -5,7 +5,7 @@
 import { FORMULA_LIMITS, parseFormula, type FormulaError, type FormulaErrorCode } from '../../../tools/parseFormula';
 import type { AdvantageSide } from '../../../types/diceSetTypes';
 import type { TrayAdvantageChoice } from '../../../tools/diceTrayMemory';
-import { writtenSide } from '../../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../../tools/writtenAdvantage';
 import { MAX_DICE, MAX_PER_DIE, trayDiceCount, type TrayPool } from './diceTrayPool';
 import { modifierOf, parseableFormula } from './diceTrayText';
 import { t } from '../../../i18n';
@@ -35,7 +35,9 @@ export type TrayStatus =
 export function advantageMoot(text: string, advantage: TrayAdvantage | undefined): boolean {
   if (!advantage) return false;
   const formula = parseableFormula(text);
-  const dice = writtenSide(formula).formula;
+  const suffixes = writtenSuffixes(formula);
+  if (!suffixes.valid) return false;
+  const dice = suffixes.formula;
   const parsed = dice === '' ? null : parseFormula(dice);
   return parsed?.ok === true && parsed.terms.some((term) => term.kind === 'dice') && !advantage.applies(formula);
 }
@@ -50,7 +52,8 @@ export function trayStatus(text: string, choice: TrayAdvantageChoice, advantage:
   if (formula === '') return { kind: 'empty' };
   // A side written last (`1d20+5 adv`) is the dice tool's to read: the formula before it must parse.
   // The word alone (`adv`) rolls the set's dice, as an empty formula does.
-  const written = writtenSide(formula);
+  const written = writtenSuffixes(formula);
+  if (!written.valid) return { kind: 'invalid', formula, code: 'syntax', byAdvantage: false };
   const parsed = written.formula === '' ? null : parseFormula(written.formula);
   if (parsed && !parsed.ok) return { kind: 'invalid', formula, code: parsed.code, byAdvantage: false };
   if (!written.side && !parsed?.terms.some((term) => term.kind === 'dice')) return { kind: 'no-dice', modifier: modifierOf(text) };

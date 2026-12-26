@@ -6,7 +6,7 @@ import { diceRollProblem, type RollOptions } from '../../tools/DiceTool';
 import type { GmMessage, PlayerRoll, RollMode, RollRefusal, RollRequestAnswer, SharedRoll } from '../protocol/index.ts';
 import { rollableFormula } from '../../tools/rollableFormula';
 import { isRollFormula } from '../../tools/textRolls';
-import { changedBeforeSide, writtenSide } from '../../tools/writtenAdvantage';
+import { changedBeforeSide, writtenSuffixes } from '../../tools/writtenAdvantage';
 import type { TokenEntity } from '../../types';
 import type { DiceRollResult } from '../../types/diceTypes';
 import type { DiceSource } from './atlasDice.ts';
@@ -69,7 +69,8 @@ export type RollVerdict = { readonly ok: true; readonly tokenId: string | null }
  */
 export function playerFormula(formula: string): boolean {
   if (rollableFormula(formula)) return true;
-  const bonus = writtenSide(formula).formula;
+  const suffixes = writtenSuffixes(formula);
+  const bonus = suffixes.valid ? suffixes.formula : formula;
   return !/\s(?![^[]*\])/.test(bonus) && isRollFormula(bonus);
 }
 

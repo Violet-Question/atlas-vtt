@@ -28,7 +28,7 @@
  * a word (an address) is none.
  */
 import { parseFormula } from './parseFormula';
-import { writtenSide } from './writtenAdvantage';
+import { writtenSuffixes } from './writtenAdvantage';
 
 /** A piece of a text: words, or a roll written in it with the formula a click on it rolls. */
 export interface RollPiece {
@@ -43,7 +43,7 @@ const ENDS = String.raw`(?![\p{L}\p{N}_])`;
 
 /** Dice with their modifiers, in the order the parser reads them: reroll, explode (not a single bare `!`), keep or drop, count. */
 const DIE = [
-  String.raw`\d*d(?:\d+|%|f)`,
+  String.raw`\d*d(?:\d+|%|f|p)`,
   String.raw`(?:r[or]?(?:(?:<=|>=|<|>)?\d+)?)?`,
   String.raw`(?:!!(?:\d+|i)?|!(?:\d+|i)|xo?(?:>=?\d+)?)?`,
   String.raw`(?:[kd][hl]?\d*)?`,
@@ -53,11 +53,12 @@ const LABEL = String.raw`(?:\[[\p{L}\p{N} '\-]{1,24}\])?`;
 const DIE_TERM = `${DIE}${LABEL}${ENDS}`;
 const TERM = String.raw`(?:${DIE}|\d+(?!\.\d))${LABEL}${ENDS}`;
 const SIGN = '[+\\-−]';
-const OPERATOR = String.raw`[ \t]*(?:\+[ \t]*-|[+\-−–*/×])[ \t]*`;
-const SIDE = String.raw`(?:[ \t]+(?:adv|dis)${ENDS})?`;
+/** A slash before dice divides nothing: it parts two rolls, a versatile weapon's grips (`1d8/1d10`). */
+const OPERATOR = String.raw`[ \t]*(?:\+[ \t]*-|[+\-−–*×]|/(?![ \t]*\d*d(?:\d|%|f|p)))[ \t]*`;
+const SUFFIX = String.raw`(?:[ \t]+(?:adv|dis)[ \t]+plot|[ \t]+plot[ \t]+(?:adv|dis)|[ \t]+(?:adv|dis)|[ \t]+plot)?`;
 
 const ROLLS = new RegExp(
-  String.raw`${OPENS}(?:(?:ATK|Attack)[ \t]*:[ \t]*${SIGN}${TERM}|${SIGN}${TERM}|${DIE_TERM})(?:${OPERATOR}${TERM})*${SIDE}`,
+  String.raw`${OPENS}(?:(?:ATK|Attack)[ \t]*:[ \t]*${SIGN}${TERM}|${SIGN}${TERM}|${DIE_TERM})(?:${OPERATOR}${TERM})*${SUFFIX}${ENDS}`,
   'giu',
 );
 
@@ -79,9 +80,15 @@ function spelled(written: string): string {
  * side written last kept last after one space (`1d20+5 adv`); a bare bonus stays bare.
  */
 export function toRollFormula(written: string): string {
-  const { formula, word } = writtenSide(written.trim());
+  const suffixes = writtenSuffixes(written.trim());
+  if (!suffixes.valid) return '';
+  const formula = suffixes.formula;
   const roll = spelled(formula).replace(/\s+(?![^[]*\])/g, '');
-  return word === '' ? roll : `${roll} ${word}`;
+  const suffix = [
+    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
+  ].join(' ');
+  return suffix === '' ? roll : `${roll} ${suffix}`;
 }
 
 /** Whether a formula is a roll: the parser accepts it, and it throws dice or opens with a sign. */
@@ -92,7 +99,10 @@ export function isRollFormula(formula: string): boolean {
 
 /** The formula a text written as one roll rolls, or null where it is no roll. */
 export function writtenRoll(written: string): string | null {
-  return isRollFormula(spelled(writtenSide(written.trim()).formula)) ? toRollFormula(written) : null;
+  const suffixes = writtenSuffixes(written.trim());
+  return suffixes.valid && isRollFormula(spelled(suffixes.formula))
+    ? toRollFormula(written)
+    : null;
 }
 
 /** The text in pieces as running text reads it, before a stray number sends it to be read whole. */

@@ -23,6 +23,14 @@ export interface RolledDie {
   die: string;
   value: number;
   max: number;
+  /** The actual face rolled by a custom die. */
+  actual?: number;
+  /** The custom die's identifier. */
+  custom?: 'plot';
+  /** The narrative interpretation of a custom face. */
+  outcome?: 'complication' | 'neutral' | 'opportunity';
+  /** The numeric modifier contributed by a custom face. */
+  modifier?: number;
   /** The lowest face where it is not 1: −1 on a Fate die. */
   min?: number;
   /** The die subtracts: it belongs to a subtracted term, e.g. the d4 of `2d6-1d4`, or to an explosion downwards. */

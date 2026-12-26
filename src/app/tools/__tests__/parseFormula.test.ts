@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FORMULA_LIMITS, parseFormula, type DiceTerm, type ParsedFormula } from '../parseFormula';
 import { MAX_EXPLOSIONS } from '../diceExplosion';
+import { withPlot } from '../customDice';
 
 function parsed(formula: string): ParsedFormula {
   const result = parseFormula(formula);
@@ -21,6 +22,7 @@ describe('parseFormula', () => {
     `d20${' '.repeat(97)}`, 'd20*2', '(d20)', 'd%', '4dF', 'dF', '2d6*(1d4+2)/3', '((((((((1d6))))))))', '-(1d6+2)',
     '4d6kh3', '4d6k', '4d6kl1', '4d6d1', '4d6dl', '4d6dh2', '2d20kh1+5', '4d6r1kh3', '4d6ro<2', '4d6rr1', '2d10r>=9',
     '8d10x>=10cs>=8', '3d6x', '3d6xo', '3d6x>5', '5d10>=8', '5d10<=2', '5d10cf<3', '6d6cs=6', '2d6[fire]', '3[bonus]', "1d8[Sneak Attack]+1d6[it's cold]",
+    'dp', '1dp', '1d20+dp', '1d20+1dp', '+dp',
   ])('accepts bounded formula %j', (formula) => {
     expect(parseFormula(formula).ok).toBe(true);
   });
@@ -55,6 +57,14 @@ describe('parseFormula', () => {
     ['4dFr1', 'modifier'],
     ['100d1000*9999', 'total'],
     ['1d6/(1/9999)*9999*9999', 'total'],
+    ['2dp', 'modifier'],
+    ['3dp', 'modifier'],
+    ['-dp', 'modifier'],
+    ['1d20-dp', 'modifier'],
+    ['1d20+dp-1', 'modifier'],
+    ['dp-1', 'modifier'],
+    ['dp*2', 'modifier'],
+    ['1dp/2', 'modifier'],
   ])('rejects %j with %s', (formula, code) => {
     expect(parseFormula(formula)).toEqual({ ok: false, code });
   });
@@ -62,6 +72,29 @@ describe('parseFormula', () => {
   it('reads d% as a d100 and dF as Fate dice', () => {
     expect(dice('d%')).toMatchObject({ count: 1, faces: 100 });
     expect(dice('4dF')).toMatchObject({ count: 4, faces: 1, fate: true });
+  });
+
+  it('reads dp as a Plot custom die', () => {
+    expect(dice('dp')).toMatchObject({ count: 1, faces: 6, custom: { id: 'plot', faces: 6 } });
+    expect(dice('1DP')).toMatchObject({ count: 1, faces: 6, custom: { id: 'plot', faces: 6 } });
+  });
+
+  it('appends and validates one Plot die after a formula', () => {
+    const result = withPlot(parsed('1d20+5'));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.terms.at(-1)).toMatchObject({
+      kind: 'dice',
+      count: 1,
+      faces: 6,
+      custom: { id: 'plot', faces: 6 },
+      negative: false,
+    });
+    expect(result.expression).toMatchObject({
+      kind: 'operation',
+      operator: '+',
+      right: { kind: 'term', term: { kind: 'dice', custom: { id: 'plot', faces: 6 } } },
+    });
   });
 
   it('reads keep and drop with their defaults', () => {

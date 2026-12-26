@@ -20,6 +20,7 @@ import { getDomHost } from '../host/dom';
 import * as THREE from 'three';
 
 import CARD_URL from '../assets/dice3d/card.webp?inline';
+import PLOT_URL from '../assets/dice3d/plot.webp?inline';
 import { CELL, atlasLayout } from './atlasCell';
 import type { DiceFont } from './diceLook';
 import { dieGeometry, type DieSides } from './dieGeometry';
@@ -27,13 +28,20 @@ import { loadImage, loadNumerals, numeralsReady, paintNumeral } from './dieNumer
 import { paintTensNumeral } from './tensNumerals';
 import { activeLook, paintCard, paintWear, stockFor, type ResolvedLook } from './dieSkin';
 import { prepareDye } from './dyedCard';
+import { FACE_CELL_REACH } from './faceFrame';
 
 let cardStock: HTMLImageElement | null = null;
 let cardPending: Promise<void> | null = null;
+let plotStock: HTMLImageElement | null = null;
+let plotPending: Promise<void> | null = null;
 
 /** Whether faces painted now would have their card stock and the numerals of `font`. */
 export function diceArtworkReady(font: DiceFont): boolean {
   return cardStock !== null && numeralsReady(font);
+}
+
+export function plotArtworkReady(): boolean {
+  return plotStock !== null;
 }
 
 /**
@@ -48,7 +56,12 @@ export function loadDiceArtwork(font: DiceFont = activeLook().font): Promise<voi
       prepareDye(card);
     })
     .catch(() => undefined);
-  return Promise.all([cardPending, loadNumerals(font)]).then(() => undefined);
+  plotPending ??= loadImage(PLOT_URL)
+    .then((plot) => {
+      plotStock = plot;
+    })
+    .catch(() => undefined);
+  return Promise.all([cardPending, plotPending, loadNumerals(font)]).then(() => undefined);
 }
 
 /**
@@ -87,16 +100,40 @@ export interface DieTextures {
  * How a body's faces are numbered: as its own (`plain`), or as a percentile roll's tens die,
  * which reads 10 to 90 and 00 (`tensNumerals.ts`).
  */
-export type FaceNumbers = 'plain' | 'tens';
+export type FaceArtwork = 'plain' | 'tens' | 'plot';
+
+const PLOT_FACE_WIDTH = 160;
+const PLOT_FACE_HEIGHT = 160;
+const PLOT_SCALE = 0.65;
+
+/** Paints the Plot face for `value` from the six-face horizontal artwork sheet. */
+export function paintPlot(ctx: CanvasRenderingContext2D, x: number, y: number, value: number): void {
+  if (plotStock === null || value < 1 || value > 6) return;
+  const sourceX = (value - 1) * PLOT_FACE_WIDTH;
+  const size = CELL * PLOT_SCALE;
+  if (plotStock.width < PLOT_FACE_WIDTH * 6 || plotStock.height < PLOT_FACE_HEIGHT) return;
+  ctx.drawImage(
+    plotStock,
+    sourceX,
+    0,
+    PLOT_FACE_WIDTH,
+    PLOT_FACE_HEIGHT,
+    x - size / 2,
+    y - size / 2,
+    size,
+    size,
+  );
+}
 
 /** The numeral of the face standing for `value`, numbered as `numbers` says. */
-function paintFace(ctx: CanvasRenderingContext2D, x: number, y: number, sides: DieSides, value: number, numbers: FaceNumbers, font: DiceFont, ink: string | null): void {
-  if (numbers === 'tens') paintTensNumeral(ctx, x, y, value, font, ink);
+function paintFace(ctx: CanvasRenderingContext2D, x: number, y: number, sides: DieSides, value: number, artwork: FaceArtwork, font: DiceFont, ink: string | null): void {
+  if (artwork === 'tens') paintTensNumeral(ctx, x, y, value, font, ink);
+  else if (artwork === 'plot') paintPlot(ctx, x, y, value);
   else paintNumeral(ctx, x, y, sides, value, font, ink);
 }
 
 /** The faces of a body as `look` paints them: card, wear and numerals. */
-function albedoAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceNumbers): HTMLCanvasElement {
+function albedoAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceArtwork): HTMLCanvasElement {
   const stock = stockFor(cardStock, look.body);
   return drawAtlas(sides, (ctx, { x, y, value }) => {
     paintCard(ctx, x, y, sides * 31 + (value ?? 0) * 7 + 5, stock, look.body);
@@ -110,7 +147,7 @@ function albedoAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceNumbers):
  * The tooth is the bare card's whatever the look's colour: a dye does not
  * change the paper's surface, and every colour of a kind shares this relief.
  */
-function bumpAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceNumbers): HTMLCanvasElement {
+function bumpAtlas(sides: DieSides, look: ResolvedLook, artwork: FaceArtwork): HTMLCanvasElement {
   return drawAtlas(sides, (ctx, { x, y, value }) => {
     ctx.fillStyle = '#8a8a8a';
     ctx.fillRect(x - CELL / 2, y - CELL / 2, CELL, CELL);
@@ -120,11 +157,12 @@ function bumpAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceNumbers): H
     paintCard(ctx, x, y, sides * 31 + (value ?? 0) * 7 + 5, cardStock, null);
     ctx.restore();
     if (value === null) return;
-    ctx.save();
-    ctx.globalAlpha = 0.7;
-    // The relief always takes the numeral dark: it is cut into the face whatever its colour.
-    paintFace(ctx, x, y, sides, value, numbers, look.font, null);
-    ctx.restore();
+    if (artwork !== 'plot') {
+      ctx.save();
+      ctx.globalAlpha = 0.7;
+      paintFace(ctx, x, y, sides, value, artwork, look.font, null);
+      ctx.restore();
+    }
   });
 }
 
@@ -137,11 +175,11 @@ function bumpAtlas(sides: DieSides, look: ResolvedLook, numbers: FaceNumbers): H
  * Randomised separately, the relief would look like scratches on a photo of
  * paper.
  */
-export function buildTextures(sides: DieSides, numbers: FaceNumbers = 'plain'): DieTextures {
+export function buildTextures(sides: DieSides, artwork: FaceArtwork = 'plain'): DieTextures {
   // Read at every redraw, so a new look reaches the faces with `refreshDieArtwork`.
   const textures = {
-    map: new THREE.CanvasTexture(albedoAtlas(sides, activeLook(), numbers)),
-    bumpMap: new THREE.CanvasTexture(bumpAtlas(sides, activeLook(), numbers)),
+    map: new THREE.CanvasTexture(albedoAtlas(sides, activeLook(), artwork)),
+    bumpMap: new THREE.CanvasTexture(bumpAtlas(sides, activeLook(), artwork)),
   };
   textures.map.colorSpace = THREE.SRGBColorSpace;
   for (const tex of Object.values(textures)) tex.anisotropy = 4;
@@ -149,8 +187,8 @@ export function buildTextures(sides: DieSides, numbers: FaceNumbers = 'plain'): 
   return {
     ...textures,
     redraw: (): void => {
-      textures.map.image = albedoAtlas(sides, activeLook(), numbers);
-      textures.bumpMap.image = bumpAtlas(sides, activeLook(), numbers);
+      textures.map.image = albedoAtlas(sides, activeLook(), artwork);
+      textures.bumpMap.image = bumpAtlas(sides, activeLook(), artwork);
       for (const tex of Object.values(textures)) tex.needsUpdate = true;
     },
   };
@@ -161,7 +199,7 @@ export function buildTextures(sides: DieSides, numbers: FaceNumbers = 'plain'): 
  * since the relief is cut alike whatever the colour, and the body shares its
  * kind's. The font is the active look's, read at every redraw.
  */
-export function buildColouredMap(sides: DieSides, look: () => ResolvedLook, numbers: FaceNumbers = 'plain'): { map: THREE.CanvasTexture; redraw: () => void } {
+export function buildColouredMap(sides: DieSides, look: () => ResolvedLook, numbers: FaceArtwork = 'plain'): { map: THREE.CanvasTexture; redraw: () => void } {
   const map = new THREE.CanvasTexture(albedoAtlas(sides, look(), numbers));
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;

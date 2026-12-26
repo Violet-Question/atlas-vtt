@@ -6,12 +6,13 @@ import type { AdvantageSide, DiceSet, RolledWithSet, RollingDice } from '../type
 import { rollingRules } from '../gameSystems/diceSets';
 import { completeFormula, type CompleteFormula } from './completeFormula';
 import { withAdvantage, type AdvantagedFormula } from './diceAdvantage';
-import { combinedSide, writtenSide } from './writtenAdvantage';
+import { combinedSide, writtenSuffixes } from './writtenAdvantage';
 import { getDiceCrit } from './diceCrit';
 import { rollFormula } from './diceFormula';
 import { dressSetDice } from './diceAppearance';
-import type { FormulaError } from './parseFormula';
+import type { FormulaError, ParsedFormula } from './parseFormula';
 import { emptyTrayMemory, type DiceTrayMemory } from './diceTrayMemory';
+import { withPlot } from './customDice';
 
 /** How a roll is made besides its formula. */
 export interface RollOptions {
@@ -71,15 +72,15 @@ export class DiceTool {
     if (source) {
       result.source = source;
     }
-    
+
     // Add to history
     this.state.rollHistory.unshift(result);
-    
+
     // Keep only last 50 rolls
     if (this.state.rollHistory.length > 50) {
       this.state.rollHistory = this.state.rollHistory.slice(0, 50);
     }
-    
+
     this.eventBus.emit('dice-rolled', result, origin);
 
     return result;
@@ -154,9 +155,13 @@ interface PreparedRoll {
   complete: CompleteFormula;
   rolling: RollingDice;
   looks: RollingDice['dice'];
+  parsed: ParsedFormula;
+  explodeRules: RollingDice;
   helped: AdvantagedFormula | null;
   /** The side the roll is made with: the one the formula writes (`adv`) and the one asked for, which cancel. */
   side: AdvantageSide | null;
+  plot: boolean;
+  plotWord: string;
 }
 
 /**
@@ -166,15 +171,24 @@ interface PreparedRoll {
  */
 function prepareDiceRoll(formula: string, rules: DiceRules | RollingDice, advantage?: AdvantageSide): PreparedRoll | FormulaError {
   const rolling = rollingRules(rules);
-  const written = writtenSide(formula);
-  const complete = completeFormula(written.formula, rules);
+  const suffixes = writtenSuffixes(formula);
+  if (!suffixes.valid) return { ok: false, code: 'syntax' };
+  const complete = completeFormula(suffixes.formula, rules);
   if (!complete.ok) return complete;
   const looks = complete.written ? [] : rolling.dice;
-  const side = combinedSide(written.side, advantage);
+  const side = combinedSide(suffixes.side, advantage);
   const helped = side ? withAdvantage(complete.parsed, looks, rolling, side) : null;
+
   if (helped && 'ok' in helped) return helped;
-  if (written.side && written.side === side && !helped) return { ok: false, code: 'advantage' };
-  return { complete, rolling, looks, helped, side };
+  if (suffixes.side && suffixes.side === side && !helped) return { ok: false, code: 'advantage' };
+
+  const base = helped && !('ok' in helped) ? helped.formula : complete.parsed;
+  const finalFormula = suffixes.plot ? withPlot(base) : base;
+
+  if ('ok' in finalFormula && !finalFormula.ok) return finalFormula;
+
+  const plotWord = suffixes.plot ? suffixes.plotWord : '';
+  return { complete, rolling, looks, parsed: finalFormula, explodeRules: helped?.explodeRules ?? rolling, helped, side, plot: suffixes.plot, plotWord };
 }
 
 /** Why the dice tool refuses to roll `formula` by `rules` with `advantage` asked for, or null where it rolls it. Pure. */
@@ -201,15 +215,15 @@ export function rollDiceFormula(
     inputs.onFormulaError(prepared);
     return null;
   }
-  const { complete, rolling, looks, helped, side } = prepared;
-  const { rolls, modifiers, named, total, linear } = helped
-    ? rollFormula(helped.formula, inputs.random, helped.explodeRules, helped.looks)
-    : rollFormula(complete.parsed, inputs.random, rolling, looks);
+
+  const { complete, rolling, looks, parsed, explodeRules, helped, side, plot, plotWord } = prepared;
+  const rollLooks = helped ? [...helped.looks, ...(plot ? [undefined] : [])] : [...looks, ...(plot ? [undefined] : [])];
+  const { rolls, modifiers, named, total, linear, } = rollFormula(parsed, inputs.random, explodeRules, rollLooks);
 
   return {
     id: inputs.rollId(),
     timestamp: Date.now(),
-    formula: complete.formula,
+    formula: plotWord === '' ? complete.formula : `${complete.formula} ${plotWord}`,
     rolls: complete.written && setAppearance ? dressSetDice(rolls, rolling) : rolls,
     modifiers,
     ...(named.length > 0 && { namedModifiers: named }),

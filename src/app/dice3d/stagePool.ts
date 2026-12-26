@@ -213,7 +213,7 @@ function warmUp(renderer: DiceRenderer, win: Window): void {
   const rem = parseFloat(win.getComputedStyle(win.document.documentElement).fontSize) || 16;
   renderer.setSize(Math.ceil(WARM_REM[0] * rem), Math.ceil(WARM_REM[1] * rem), stagePixelRatio(win));
   // The percentile roll's tens die too: its faces read in tens, an atlas of their own.
-  const bodies = [...DIE_BODIES.map((sides) => ({ sides })), { sides: 10 as const, role: 'tens' as const }];
+  const bodies = [...DIE_BODIES.map((sides) => ({ sides })), { sides: 10 as const, role: 'tens' as const }, { sides: 6 as const, role: 'plain' as const, artwork: 'plot' as const },];
   renderer.setPlan(bodies);
   renderer.render(bodies.map(({ sides }) => ({ sides, anim: { ...makeDie(Math.random), w: [...WARM_SPIN] } })), 0);
   renderer.reset();

@@ -14,7 +14,7 @@
 
 import { parseFormula } from '../../tools/parseFormula';
 import { rollPieces, toRollFormula } from '../../tools/textRolls';
-import { writtenSide } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenAdvantage';
 import { formulaLabel } from '../../tools/namedModifiers';
 import { fillReferences, stringsIn, type Filled } from './fillReferences';
 import { namesReference, type FieldLookup } from './references';
@@ -35,7 +35,8 @@ export function referenceLabel(path: string): string {
 
 /** The roll of the filled text between `from` and `to` with each reference added in it named, but one labelled already; null where none is, or the parser refuses it. */
 function namedRoll(filled: Filled, from: number, to: number): string | null {
-  let piece = writtenSide(filled.text.slice(from, to)).formula;
+  const suffixes = writtenSuffixes(filled.text.slice(from, to));
+  let piece = suffixes.valid ? suffixes.formula : filled.text.slice(from, to);
   let named = false;
   for (const reference of [...filled.filled].reverse()) {
     const label = referenceLabel(reference.path);
@@ -59,7 +60,8 @@ export function referenceRolls(text: string, lookup: FieldLookup): ReferenceRoll
     const end = at + piece.text.length;
     if (piece.formula !== null) {
       // Keyed without a side written last: the statblock's roll names the formula before it (`thrownFormula`).
-      rolls.push({ formula: writtenSide(piece.formula).formula, named: filled.filled.length === 0 ? null : namedRoll(filled, at, end) });
+      const suffixes = writtenSuffixes(piece.formula);
+      rolls.push({ formula: suffixes.valid ? suffixes.formula : piece.formula, named: filled.filled.length === 0 ? null : namedRoll(filled, at, end) });
     }
     at = end;
   }

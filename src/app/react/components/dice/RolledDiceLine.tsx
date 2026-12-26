@@ -21,6 +21,20 @@ const valueAt = (rolls: readonly RolledDie[], index: number): string => `${rolls
 function chunksOf(rolls: readonly RolledDie[]): Chunk[] {
   const chunks: Chunk[] = [];
   rolls.forEach((roll, i) => {
+    if (roll.custom === 'plot') {
+      const modifier = roll.modifier ?? roll.value;
+      const outcome = roll.outcome === 'complication'
+        ? t('diceRoll.plotComplication')
+        : roll.outcome === 'opportunity'
+          ? t('diceRoll.plotOpportunity')
+          : t('diceRoll.plotNoResult');
+      const text = modifier === 0
+        ? `0 (${outcome})`
+        : `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${outcome})`;
+      chunks.push({ text, dropped: false });
+      return;
+    }
+
     const value = valueAt(rolls, i);
     const last = chunks.at(-1);
     if (roll.exploded && last) {

@@ -2,7 +2,7 @@ import type { AdvantageSide, SharedRollDice } from '../protocol/index.ts';
 import { rollingRules } from '../../gameSystems/diceSets';
 import { completeFormula } from '../../tools/completeFormula';
 import { ruledSides, withAdvantage } from '../../tools/diceAdvantage';
-import { writtenSide } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenAdvantage';
 import type { DiceRules } from '../../types/diceRulesTypes';
 import type { RollingDice } from '../../types/diceSetTypes';
 import type { TokenEntity } from '../../types';
@@ -36,7 +36,9 @@ export function tokenRollDice(dice: DiceSource | null, token: TokenEntity | unde
  */
 export function playerSide(formula: string, rules: DiceRules | RollingDice, asked: AdvantageSide | undefined): AdvantageSide | undefined {
   if (asked === undefined) return undefined;
-  const complete = completeFormula(writtenSide(formula).formula, rules);
+  const suffixes = writtenSuffixes(formula);
+  if (!suffixes.valid) return undefined;
+  const complete = completeFormula(suffixes.formula, rules);
   if (!complete.ok) return undefined;
   const helped = withAdvantage(complete.parsed, [], rollingRules(rules), asked);
   return helped !== null && !('ok' in helped) ? asked : undefined;

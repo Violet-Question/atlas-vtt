@@ -5,7 +5,9 @@ import type { RolledDie } from './diceFormula';
 
 export type DiceCrit = 'high' | 'low' | null;
 
-type CritDie = Pick<RolledDie, 'value' | 'max' | 'negative' | 'exploded' | 'rerolled' | 'dropped' | 'advantage'>;
+type CritDie = Pick<RolledDie,
+  'value' | 'max' | 'negative' | 'exploded' | 'rerolled' | 'dropped' | 'advantage' | 'custom'
+>;
 
 /**
  * The default dice of a roll, in the set's order: for each of its groups the
@@ -20,7 +22,7 @@ export function defaultDiceOf<T extends CritDie>(rolls: readonly T[], rules: Rol
   const found: T[] = [];
   for (const group of rules.dice) {
     for (let n = 0; n < group.count; n++) {
-      const index = rolls.findIndex((die, i) => !taken.has(i) && !die.negative && !die.exploded && !die.rerolled && !die.dropped && !die.advantage && die.max === group.sides);
+      const index = rolls.findIndex((die, i) => !taken.has(i) && die.custom === undefined && !die.negative && !die.exploded && !die.rerolled && !die.dropped && !die.advantage && die.max === group.sides);
       if (index < 0) return null;
       taken.add(index);
       found.push(rolls[index]!);
@@ -36,7 +38,7 @@ export function defaultDiceOf<T extends CritDie>(rolls: readonly T[], rules: Rol
  * die (`1d20 + 1d4`, a damage die thrown with the attack) is no test of the default dice.
  */
 function aloneWith<T extends CritDie>(rolls: readonly T[], dice: readonly T[]): boolean {
-  return rolls.every((die) => dice.includes(die) || die.exploded || die.rerolled || die.dropped || die.advantage);
+  return rolls.every((die) => die.custom === 'plot' || dice.includes(die) || die.exploded || die.rerolled || die.dropped || die.advantage);
 }
 
 /**

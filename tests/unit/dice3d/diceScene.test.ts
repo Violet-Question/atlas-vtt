@@ -9,6 +9,21 @@ function readPercentile(faces: number[]): number {
 }
 
 describe('scene from rolls', () => {
+  it('uses the actual face for a Plot die instead of its modifier', () => {
+    expect(sceneFromRolls([
+      { max: 6, value: 2, actual: 1, custom: 'plot' },
+      { max: 6, value: 4, actual: 2, custom: 'plot' },
+      { max: 6, value: 0, actual: 3, custom: 'plot' },
+    ])).toEqual({
+      plan: [
+        { sides: 6, role: 'plain', artwork: 'plot' },
+        { sides: 6, role: 'plain', artwork: 'plot' },
+        { sides: 6, role: 'plain', artwork: 'plot' },
+      ],
+      faces: [1, 2, 3],
+    });
+  });
+
   it('shows real bodies as they landed', () => {
     for (const sides of DIE_BODIES) {
       expect(sceneFromRolls([{ max: sides, value: 1 }])).toEqual({

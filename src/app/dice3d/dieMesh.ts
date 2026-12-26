@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 
 import { atlasLayout } from './atlasCell';
-import { buildTextures, diceArtworkReady, loadDiceArtwork, type FaceNumbers } from './dieArtwork';
+import { buildTextures, diceArtworkReady, loadDiceArtwork, plotArtworkReady, type FaceArtwork } from './dieArtwork';
 import { dieGeometry, type DieSides } from './dieGeometry';
 import { colouredAssets, refreshColouredDice } from './dieColours';
 import { activeLook } from './dieSkin';
@@ -27,7 +27,7 @@ export interface DieAssets {
  * (`10 tens`, a percentile roll's tens die); dice of the same kind share it.
  */
 const assetCache = new Map<string, DieAssets>();
-const cacheKey = (sides: DieSides, numbers: FaceNumbers): string => (numbers === 'plain' ? String(sides) : `${sides} ${numbers}`);
+const cacheKey = (sides: DieSides, numbers: FaceArtwork): string => (numbers === 'plain' ? String(sides) : `${sides} ${numbers}`);
 
 type Uv = [number, number];
 
@@ -156,20 +156,21 @@ export function chamferedGeometry(sides: DieSides): THREE.BufferGeometry {
  * The body and material of a die of `sides`, shared by every die of its kind;
  * in `colour` (`#rrggbb`) its faces are painted in that colour (`dieColours.ts`).
  */
-export function dieAssets(sides: DieSides, colour?: string, numbers: FaceNumbers = 'plain'): DieAssets {
-  if (colour !== undefined) return colouredAssets(dieAssets(sides, undefined, numbers), sides, colour, numbers);
-  const key = cacheKey(sides, numbers);
+export function dieAssets(sides: DieSides, colour?: string, artwork: FaceArtwork = 'plain'): DieAssets {
+  if (colour !== undefined) return colouredAssets(dieAssets(sides, undefined, artwork), sides, colour, artwork);
+  const key = cacheKey(sides, artwork);
   const cached = assetCache.get(key);
   if (cached !== undefined) return cached;
 
-  const textures = buildTextures(sides, numbers);
+  const textures = buildTextures(sides, artwork);
+  const plain = artwork === 'plot' ? dieAssets(sides, undefined, 'plain') : null;
   // **Card has no gloss.** This used to be polished wood with a lacquer coat
   // and gilded, i.e. metallic, numerals: three controls that all did the same
   // thing, reflect. Paper does not reflect. What remains is a dull surface with
   // grain, and the whole form comes from the light.
   const material = new THREE.MeshPhysicalMaterial({
     map: textures.map,
-    bumpMap: textures.bumpMap,
+    bumpMap: plain?.material.bumpMap ?? textures.bumpMap,
     bumpScale: 1.5,
     roughness: 0.92,
     metalness: 0,
@@ -177,7 +178,7 @@ export function dieAssets(sides: DieSides, colour?: string, numbers: FaceNumbers
   });
 
   const assets: DieAssets = {
-    geometry: chamferedGeometry(sides),
+    geometry: plain?.geometry ?? chamferedGeometry(sides),
     material,
     redraw: textures.redraw,
   };
@@ -185,7 +186,8 @@ export function dieAssets(sides: DieSides, colour?: string, numbers: FaceNumbers
   // Faces painted before their artwork arrived are painted once more when it does.
   // Only then: repainting means drawing every cell again and uploading the atlas anew.
   const font = activeLook().font;
-  if (!diceArtworkReady(font)) void loadDiceArtwork(font).then(() => assets.redraw());
+  const ready = artwork === 'plot' ? plotArtworkReady() : diceArtworkReady(font);
+  if (!ready) void loadDiceArtwork(font).then(() => assets.redraw());
   return assets;
 }
 
