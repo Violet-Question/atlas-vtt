@@ -78,6 +78,14 @@ describe('how a roll writes its modifiers', () => {
       .toBe('Hope\u00a09 · Fear\u00a04\u00a0+\u00a03');
   });
 
+  it('adds Plot outcome text after named dice', () => {
+    const rolls = [
+      { value: 9, name: 'Hope' },
+      { value: 4, custom: 'plot' as const, actual: 2, outcome: 'complication' as const, modifier: 4 },
+    ];
+    expect(namedDiceLine(rolls, { modifiers: 0 })).toBe('Hope\u00a09 · +4 (Complication)');
+  });
+
   it('reads a saved log of an older version, and leaves out entries it cannot read', () => {
     expect(namedModifiersOf({ modifiers: 2 })).toEqual([]);
     const damaged = { modifiers: 4, namedModifiers: [{ label: 'Ok', value: 1 }, { label: '', value: 2 }, { label: 'NaN', value: Number.NaN }, null] };

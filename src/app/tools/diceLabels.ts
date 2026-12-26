@@ -10,8 +10,12 @@ import { explodes } from './diceExplosion';
 import type { RolledDie } from './diceFormula';
 import { KEEP, keptModifiersText, withoutConstantLabels, type ModifierParts } from './namedModifiers';
 import type { RolledWithSet } from '../types/diceSetTypes';
+import { t } from '../i18n';
 
-type ListedDie = Pick<RolledDie, 'value' | 'negative' | 'exploded' | 'rerolled' | 'dropped' | 'success' | 'failure' | 'min' | 'label'>;
+type ListedDie = Pick<RolledDie,
+  'value' | 'negative' | 'exploded' | 'rerolled' | 'dropped' | 'success' | 'failure'
+  | 'min' | 'label' | 'actual' | 'custom' | 'outcome' | 'modifier'
+>;
 
 /** The dice of a roll that count: those neither dropped nor rolled again. A dropped die's explosion is dropped with it. */
 export function keptRolls<T extends Pick<RolledDie, 'dropped' | 'rerolled'>>(rolls: readonly T[]): T[] {
@@ -27,6 +31,34 @@ const isFate = (die: ListedDie): boolean => die.min !== undefined && die.min < 0
 function fateFace(value: number): string {
   if (value > 0) return '+';
   return value < 0 ? '−' : '0';
+}
+
+function plotOutcome(die: ListedDie): string {
+  if (die.outcome === 'complication') return t('diceRoll.plotComplication');
+  if (die.outcome === 'opportunity') return t('diceRoll.plotOpportunity');
+  return t('diceRoll.plotNoResult');
+}
+
+function plotModifier(die: ListedDie): number {
+  return die.modifier ?? die.value;
+}
+
+function plotSumText(die: ListedDie): string {
+  const modifier = plotModifier(die);
+  if (modifier === 0) return `0 (${plotOutcome(die)})`;
+  return `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
+}
+
+function plotListText(die: ListedDie): string {
+  const modifier = plotModifier(die);
+  if (modifier === 0) return `0 (${plotOutcome(die)})`;
+  return `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
+}
+
+function plotSumJoinText(die: ListedDie): string {
+  const modifier = plotModifier(die);
+  if (modifier === 0) return `0 (${plotOutcome(die)})`;
+  return `${modifier > 0 ? '' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
 }
 
 /** `text` with the die's marks. */
@@ -50,6 +82,12 @@ const replaces = (rolls: readonly ListedDie[], index: number): boolean => rolls[
 export function diceSum(rolls: readonly ListedDie[]): string {
   return rolls
     .map((roll, i) => {
+      if (roll.custom === 'plot') {
+        const value = marked(rolls, i, i === 0 ? plotSumText(roll) : plotSumJoinText(roll)) + labelAfter(rolls, i);
+        if (replaces(rolls, i)) return value;
+        if (i === 0) return value;
+        return ` + ${value}`;
+      }
       // A Fate die's −1 subtracts its 1.
       const subtracts = (roll.negative === true) !== (isFate(roll) && roll.value < 0);
       const value = marked(rolls, i, String(isFate(roll) ? Math.abs(roll.value) : roll.value)) + labelAfter(rolls, i);
@@ -64,6 +102,10 @@ export function diceSum(rolls: readonly ListedDie[]): string {
 export function diceList(rolls: readonly ListedDie[]): string {
   return rolls
     .map((roll, i) => {
+      if (roll.custom === 'plot') {
+        const value = marked(rolls, i, plotListText(roll)) + labelAfter(rolls, i);
+        return i === 0 || replaces(rolls, i) ? value : `, ${value}`;
+      }
       const value = marked(rolls, i, isFate(roll) ? fateFace(roll.value) : String(roll.value)) + labelAfter(rolls, i);
       return i === 0 || replaces(rolls, i) ? value : `, ${value}`;
     })
@@ -78,11 +120,18 @@ export function diceList(rolls: readonly ListedDie[]): string {
 export function dieLabel(rolls: readonly RolledDie[], index: number): string {
   const roll = rolls[index]!;
   const label = roll.label === undefined ? '' : `[${roll.label}]`;
+  if (roll.custom === 'plot') {
+    const value = marked(rolls, index, plotListText(roll));
+    return `${roll.name ?? roll.die}${label}: ${value}`;
+  }
   const value = marked(rolls, index, isFate(roll) ? fateFace(roll.value) : String(roll.value));
   return `${roll.negative && (roll.exploded || roll.advantage) ? '−' : ''}${roll.name ?? roll.die}${label}: ${value}`;
 }
 
-type NamedDie = Pick<RolledDie, 'value' | 'negative' | 'exploded' | 'name' | 'dropped' | 'rerolled'>;
+type NamedDie = Pick<RolledDie,
+  'value' | 'negative' | 'exploded' | 'name' | 'dropped' | 'rerolled'
+  | 'actual' | 'custom' | 'outcome' | 'modifier'
+>;
 
 /**
  * The kept dice of a roll by the names a dice set gave them, with the modifier:
@@ -95,6 +144,10 @@ export function namedDiceLine(all: readonly NamedDie[], modifiers: ModifierParts
   if (!rolls.some((roll) => roll.name)) return null;
   const chunks: string[] = [];
   rolls.forEach((roll, i) => {
+    if (roll.custom === 'plot') {
+      chunks.push(plotListText(roll));
+      return;
+    }
     const value = `${roll.value}${explodes(rolls, i) ? '!' : ''}`;
     if (roll.exploded && chunks.length > 0) {
       chunks[chunks.length - 1] += `${KEEP}${roll.negative ? '−' : '+'}${KEEP}${value}`;
@@ -129,10 +182,13 @@ export type DieState = 'max' | 'min' | 'dropped' | 'rerolled' | 'success' | 'fai
  * whether it counted for nothing, and whether it counted as a success or a
  * failure. A die that counted for nothing is never highlighted for its face.
  */
-export function dieStates(die: Pick<RolledDie, 'value' | 'max' | 'min' | 'dropped' | 'rerolled' | 'success' | 'failure'>): DieState[] {
+export function dieStates(die: Pick<RolledDie,
+  'value' | 'max' | 'min' | 'dropped' | 'rerolled' | 'success' | 'failure' | 'custom' | 'actual'
+>): DieState[] {
   const states: DieState[] = [];
   if (die.dropped) states.push('dropped');
   if (die.rerolled) states.push('rerolled');
+  if (die.custom === 'plot') return states;
   if (!die.dropped && !die.rerolled) {
     if (die.value === die.max) states.push('max');
     else if (die.value === (die.min ?? 1)) states.push('min');

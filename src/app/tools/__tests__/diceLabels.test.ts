@@ -13,8 +13,17 @@ function showing(sides: number, ...faces: number[]): () => number {
 
 const d = (sides: number, value: number, more: Partial<RolledDie> = {}): RolledDie => ({ die: `d${sides}`, value, max: sides, ...more });
 const dF = (value: number): RolledDie => ({ die: 'dF', value, max: 1, min: -1 });
+const plot = (actual: number, modifier: number, outcome: 'complication' | 'neutral' | 'opportunity'): RolledDie =>
+  ({ die: 'dp', value: modifier, max: 6, actual, custom: 'plot', modifier, outcome });
 
 describe('diceSum', () => {
+  it('writes Plot modifiers with their outcomes', () => {
+    expect(diceSum([plot(1, 2, 'complication')])).toBe('+2 (Complication)');
+    expect(diceSum([d(20, 11), plot(2, 4, 'complication')])).toBe('11 + 4 (Complication)');
+    expect(diceSum([plot(3, 0, 'neutral')])).toBe('0 (No Plot Result)');
+    expect(diceSum([plot(5, 0, 'opportunity')])).toBe('0 (Opportunity)');
+  });
+
   it('writes old rolls as before', () => {
     expect(diceSum([d(6, 6), d(6, 6, { exploded: true }), d(6, 2, { exploded: true }), d(6, 3)])).toBe('6! + 6! + 2 + 3');
     expect(diceSum([d(10, 1), d(10, 7, { exploded: true, negative: true })])).toBe('1! − 7');
@@ -37,6 +46,12 @@ describe('diceSum', () => {
 });
 
 describe('diceList', () => {
+  it('lists Plot outcomes separately from their actual faces', () => {
+    expect(diceList([plot(1, 2, 'complication')])).toBe('+2 (Complication)');
+    expect(diceList([plot(3, 0, 'neutral'), plot(5, 0, 'opportunity')]))
+      .toBe('0 (No Plot Result), 0 (Opportunity)');
+  });
+
   it('lists the dice of a formula that is no sum, with their marks', () => {
     expect(diceList(rollFormula('4d10x>=10cs>=8', showing(10, 10, 9, 3, 8, 1)).rolls)).toBe('10!✓, 9✓, 3, 8✓, 1');
     expect(diceList(rollFormula('3d6cf<=2', showing(6, 1, 5, 2)).rolls)).toBe('1✗, 5, 2✗');
@@ -46,6 +61,10 @@ describe('diceList', () => {
 });
 
 describe('dieLabel', () => {
+  it('labels Plot dice by their modifier and outcome', () => {
+    expect(dieLabel([plot(2, 4, 'complication')], 0)).toBe('dp: +4 (Complication)');
+  });
+
   it('shows each die with its term, its label and its marks', () => {
     const rolls = rollFormula('4d6r1kh3[fire]', showing(6, 1, 2, 3, 4, 5)).rolls;
     expect(rolls.map((_, i) => dieLabel(rolls, i))).toEqual(['d6[fire]: 1→', 'd6[fire]: (2)', 'd6[fire]: 3', 'd6[fire]: 4', 'd6[fire]: 5']);
@@ -55,6 +74,10 @@ describe('dieLabel', () => {
 });
 
 describe('dieStates', () => {
+  it('does not mark Plot modifiers as ordinary d6 max or min faces', () => {
+    expect(dieStates(plot(1, 2, 'complication'))).toEqual([]);
+  });
+
   it('highlights highest and lowest faces only on dice that count', () => {
     expect(dieStates(d(20, 20))).toEqual(['max']);
     expect(dieStates(d(20, 1))).toEqual(['min']);
