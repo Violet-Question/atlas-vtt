@@ -34,7 +34,8 @@ const app = {
     createBinary: vi.fn().mockResolvedValue({}),
     create: vi.fn(async (_path: string, _content: string) => ({})),
   },
-  workspace: { trigger: vi.fn(), getLeaf: () => ({ openFile: vi.fn().mockResolvedValue(undefined) }) },
+  // The creator's Statblocks row lists the vault's templates, read once the layout is ready.
+  workspace: { trigger: vi.fn(), onLayoutReady: vi.fn(), getLeaf: () => ({ openFile: vi.fn().mockResolvedValue(undefined) }) },
 };
 
 beforeEach(() => {
@@ -81,6 +82,19 @@ it('persists selected and newly created tags when creating a scene', async () =>
   expect(service.addAsset).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Create scene' }));
   await waitFor(() => expect(service.addAsset).toHaveBeenCalledWith(expect.objectContaining({ type: 'scene', tags: ['Existing', 'New tag'] })));
+});
+
+it('prefills and persists map tags when creating a scene from a tagged map', async () => {
+  mount(<CreateSceneModal isOpen onClose={() => {}} onSceneCreated={() => {}}
+    selectedCollection="default" assetService={service as unknown as AssetService}
+    backgroundPath="atlas-vtt/assets/cave.webp" defaultName="Cave" defaultTags={['Existing']} />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Existing' }).getAttribute('aria-pressed')).toBe('true'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create scene' }));
+  await waitFor(() => expect(service.addAsset).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'scene',
+    name: 'Cave',
+    tags: ['Existing'],
+  })));
 });
 
 it.each([

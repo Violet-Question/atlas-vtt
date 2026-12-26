@@ -1,6 +1,6 @@
 import { tableControlsStore } from '../../stores/tableControlsStore';
-import type { AtlasPlayerSettings } from './atlasLighting.ts';
-import type { ObservedStore, SceneState } from './atlasView.ts';
+import { everyoneSharesVision, type AtlasPlayerSettings } from './atlasLighting.ts';
+import { playable, type ObservedStore, type SceneState } from './atlasView.ts';
 
 /** Calls `listener` at each change of what it follows; returns what stops it. */
 export type Follow = (listener: () => void) => () => void;
@@ -50,7 +50,7 @@ const followTableControls: Follow = (listener) => tableControlsStore.subscribe((
 });
 
 /** Whether `state` is no scene players may be shown: one loading, or held on the last frame they saw. */
-const loading = (state: SceneState): boolean => !state.mapLoaded || state.isMapLoading;
+const loading = (state: SceneState): boolean => !playable(state);
 
 /**
  * The one signal for what players see: the scene's store, the GM's renderer's sight and Atlas beside them
@@ -124,7 +124,7 @@ export class SceneSignal {
   private readAtlas(): AtlasInputs {
     const settings = this.sources.settings.read();
     const { paused, playMode } = tableControlsStore.getState();
-    return { settings, paused, sharedVision: settings.sharedVision === true || playMode === 'remote', accent: this.sources.accent() };
+    return { settings, paused, sharedVision: everyoneSharesVision(settings, playMode), accent: this.sources.accent() };
   }
 
   private tell(change: SceneChange): void {

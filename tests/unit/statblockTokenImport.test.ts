@@ -6,6 +6,7 @@ import { AssetService } from '../../src/app/services/AssetService';
 import { TokenStatblockLinkService } from '../../src/app/services/TokenStatblockLinkService';
 import { TemplateLibrary } from '../../src/app/statblocks/library/TemplateLibrary';
 import { createInMemoryApp } from '../mocks/inMemoryVault';
+import { tokenVideoWebm } from '../fixtures/tokenVideoFixture';
 
 // Workers and canvases do not exist in jsdom; the conversion itself is covered by the image pipeline's tests.
 const bytes = (text: string): Blob => ({ arrayBuffer: async () => new TextEncoder().encode(text).buffer } as Blob);
@@ -81,6 +82,20 @@ describe('statblock token import', () => {
 // The importer exercises real asset persistence; only the Obsidian filesystem is simulated.
 
 describe('bulk importing recognized statblock notes', () => {
+  it('stores a statblock\'s video picture byte for byte under a video\'s extension, and the token names it', async () => {
+    const { app, frontmatter, assets } = setup();
+    const video = tokenVideoWebm();
+    await app.vault.adapter.writeBinary('Artwork/wisp.webm', video);
+    frontmatter[note]!.image = 'Artwork/wisp.webm';
+    // As convertTokenArt keeps a video: the file itself, read from the vault.
+    convert.mockImplementationOnce(async (file: File) => ({ image: file, thumbnail: bytes('poster'), preview: null }));
+    expect((await new StatblockTokenImportService(app, assets).import([note], 'Default')).items[0]?.status).toBe('created');
+    const [path, written] = vi.mocked(app.vault.createBinary).mock.calls[0]!;
+    expect(path).toMatch(/^atlas-vtt\/assets\/Goblin_.+\.webm$/);
+    expect(new Uint8Array(written)).toEqual(new Uint8Array(video));
+    expect((await assets.getTokenAssets())[0]?.imagePath).toBe(path);
+  });
+
   it.each([['Tiny', 0.75], ['Small', 0.875], ['Large', 1.5]] as const)('persists the %s size on a newly imported asset', async (size, multiplier) => {
     const { app, assets, frontmatter } = setup();
     frontmatter[note]!.size = size;
@@ -148,7 +163,7 @@ describe('bulk importing recognized statblock notes', () => {
     expect(tokens.map(t => t.statblockPath)).toEqual([note, 'Other/Goblin.md']);
     expect(files.get(note)).toBe('Original note');
     expect(files.get(image)).toBe('image-bytes');
-    await assets.updateTokenAsset(tokens[0]!.id, { name: 'Customized Goblin' });
+    await assets.updateAsset(tokens[0]!.id, { name: 'Customized Goblin' });
     expect((await importer.import([note], 'Default')).items[0]?.status).toBe('skipped');
     expect((await assets.getTokenAssets())[0]?.name).toBe('Customized Goblin');
     await assets.deleteAsset(tokens[0]!.id);
@@ -177,7 +192,7 @@ describe('bulk importing recognized statblock notes', () => {
     await assets.initialize();
     const write = app.vault.adapter.write;
     app.vault.adapter.write = vi.fn(async (path: string, data: string) => {
-      if (path.endsWith('assets-metadata.json')) throw new Error('Disk full');
+      if (path.includes('assets-metadata.json')) throw new Error('Disk full');
       return write(path, data);
     });
     const importer = new StatblockTokenImportService(app, assets);
@@ -271,6 +286,34 @@ describe('bulk importing recognized statblock notes', () => {
     expect(result.items.map(i => i.asset?.showRing)).toEqual([false, true]);
     expect(convert.mock.calls.map(([, framed]) => framed)).toEqual([false, true]);
     expect((await assets.getTokenAssets()).map(t => t.showRing)).toEqual([false, true]);
+  });
+
+  it('scopes already-imported status to the destination collection and names other collections', async () => {
+    const { app, assets } = setup();
+    await assets.createCollection('Bestiary');
+    await assets.createCollection('Campaign');
+    const importer = new StatblockTokenImportService(app, assets);
+
+    expect((await importer.import([note], 'Default')).items[0]?.status).toBe('created');
+
+    const inDefault = await importer.scan(undefined, undefined, 'Default');
+    expect(inDefault.find(r => r.path === note)).toMatchObject({ status: 'imported' });
+
+    const inCampaign = await importer.scan(undefined, undefined, 'Campaign');
+    const candidate = inCampaign.find(r => r.path === note);
+    expect(candidate).toMatchObject({ status: 'ready', otherCollections: ['Default'] });
+    expect(candidate?.detail).toContain('Default');
+
+    expect((await importer.import([note], 'Bestiary')).items[0]?.status).toBe('created');
+    const inCampaignAfterTwo = await importer.scan(undefined, undefined, 'Campaign');
+    const afterTwo = inCampaignAfterTwo.find(r => r.path === note);
+    expect(afterTwo).toMatchObject({ status: 'ready', otherCollections: ['Bestiary', 'Default'] });
+    expect(afterTwo?.detail).toContain('Bestiary');
+    expect(afterTwo?.detail).toContain('Default');
+
+    expect((await importer.import([note], 'Campaign')).items[0]?.status).toBe('created');
+    expect((await importer.import([note], 'Campaign')).items[0]?.status).toBe('skipped');
+    expect(await assets.getTokenAssets()).toHaveLength(3);
   });
 
 });

@@ -22,13 +22,14 @@ import type { FightBinding } from './stores/initiativeFightStart';
 import { followTokensInTracker } from './stores/combatantTokens';
 import { createSceneObjectsActions, type SceneObjectsSlice } from './stores/sceneObjectsSlice';
 import type { InitiativeTurnActions } from './stores/initiativeTurnActions';
-import { createInitialUIState, createUIActions, type UISlice } from './stores/uiSlice';
-import { loadDrawTool, saveDrawTool } from './services/deviceSettings';
+import { createInitialUIState, createUIActions, type UIActions } from './stores/uiSlice';
+import { DEVICE_PREFERENCES, readDevice, writeDevice } from './services/deviceSettings';
 import { loadStabilizer, saveStabilizer } from './services/roomToolMemory';
 import { createPinnedNotePreviewActions, type PinnedNotePreviewSlice } from './stores/pinnedNotePreviewSlice';
 import { createLootRollerActions, type LootRollerSlice } from './stores/lootRollerSlice';
 import { newId } from './utils/ids';
 import { withHistory } from './stores/history';
+import { withSurfaces } from './stores/viewSurfaces';
 import { withWidgetOff } from './utils/widgetActivation';
 import type { TimerState } from './utils/timerWidget';
 import { createMapObjectsActions, type MapObjectsSlice } from './stores/mapObjectsSlice';
@@ -59,14 +60,13 @@ import { createAnnotationsActions, type AnnotationsSlice } from './stores/annota
 import { createFogActions, type FogSlice } from './stores/fogSlice';
 import { createTurnMovesActions, type TurnMovesSlice } from './stores/turnMovesSlice';
 import { createPlayerFramesActions, type PlayerFramesSlice } from './stores/playerFramesSlice';
-import { readSceneSound } from './soundLibrary/sceneSound';
-import type { SceneSound } from './sound/soundTypes';
+import { createSceneSettingsActions, type SceneSettingsSlice } from './stores/sceneSettingsSlice';
 import { movesWithFrame } from './levels/levelAlignment';
 import { clearedScene, initialBranches, loadedBranches, savedBranches, UNDO_DEPTHS } from './stores/stateBranches';
 import { levelsCarriedWithGrid, type CarriedLevels, type GridCarryScene } from './levels/levelGridCarry';
 
 // Individual store state interface (same as AtlasState but isolated)
-export interface ViewAtlasState extends ViewState {
+export interface ViewAtlasState extends ViewState, UIActions {
   setMapPath: (path: string | null) => void;
   setPersistenceEnabled: (enabled: boolean) => void;
   setMapLoaded: (loaded: boolean) => void;
@@ -117,7 +117,7 @@ export interface ViewAtlasState extends ViewState {
 
   // Note Pin actions
   /** With `hex`, the note is linked to the hex containing (x, y) rather than pinned to the point. */
-  addNotePin: (x: number, y: number, notePath: string, icon?: string, options?: { hex?: boolean; sceneLevel?: string; showName?: boolean }) => string;
+  addNotePin: (x: number, y: number, notePath: string, icon?: string, options?: { hex?: boolean; sceneLevel?: string; showName?: boolean; link?: NotePin['link']; name?: string }) => string;
 
   // Drawings and texts (from annotationsSlice.ts)
   addText: AnnotationsSlice['addText'];
@@ -173,6 +173,8 @@ export interface ViewAtlasState extends ViewState {
   clearSelection: () => void;
   moveTokensBulk: (ids: string[], dx: number, dy: number) => void;
   setTokenPositions: (positions: Array<{id: string, x: number, y: number}>) => void;
+  /** Puts `ids` above every other token in the map, preserving their relative order (`raiseTokens`). */
+  raiseTokens: (ids: readonly string[]) => void;
   /**
    * The pointer lets go of the tokens it dragged: `placeTokens` puts them at `positions`, on top
    * of every other token, and they are no longer held. One write, so sight works the drop out once.
@@ -225,8 +227,11 @@ export interface ViewAtlasState extends ViewState {
 
   // Movement counted per turn (from turnMovesSlice.ts)
   countTurnMove: TurnMovesSlice['countTurnMove'];
-  /** Links the scene to its moods; nothing to link clears the field. Written with the map, never an undo step. */
-  setSceneSound: (sound: SceneSound | null) => void;
+
+  // The scene's moods, its fog's look and its weather (from sceneSettingsSlice.ts)
+  setSceneSound: SceneSettingsSlice['setSceneSound'];
+  setFogLook: SceneSettingsSlice['setFogLook'];
+  setSceneWeather: SceneSettingsSlice['setSceneWeather'];
 
   // Frames saved for the players' TV (from playerFramesSlice.ts)
   addPlayerFrame: PlayerFramesSlice['addPlayerFrame'];
@@ -276,44 +281,6 @@ export interface ViewAtlasState extends ViewState {
   setLootRollerOpen: LootRollerSlice['setLootRollerOpen'];
   updateLootRoller: LootRollerSlice['updateLootRoller'];
   showLootRoll: LootRollerSlice['showLootRoll'];
-  openLightPopover: UISlice['openLightPopover'];
-  closeLightPopover: UISlice['closeLightPopover'];
-  openLightZonePopover: UISlice['openLightZonePopover'];
-  closeLightZonePopover: UISlice['closeLightZonePopover'];
-  openLevelLinkPopover: UISlice['openLevelLinkPopover'];
-  closeLevelLinkPopover: UISlice['closeLevelLinkPopover'];
-  openLevelSurfacePopover: UISlice['openLevelSurfacePopover'];
-  closeLevelSurfacePopover: UISlice['closeLevelSurfacePopover'];
-  openMeasurePopover: UISlice['openMeasurePopover'];
-  closeMeasurePopover: UISlice['closeMeasurePopover'];
-  setMeasureTool: UISlice['setMeasureTool'];
-  setDrawTool: UISlice['setDrawTool'];
-  setFogTool: UISlice['setFogTool'];
-  setLightingTool: UISlice['setLightingTool'];
-  setToolSwitch: UISlice['setToolSwitch'];
-  setHeldTokens: UISlice['setHeldTokens'];
-  setExploredBrush: UISlice['setExploredBrush'];
-  setToolbarEditing: UISlice['setToolbarEditing'];
-  openDungeonGenerator: UISlice['openDungeonGenerator'];
-  closeDungeonGenerator: UISlice['closeDungeonGenerator'];
-  setRoofsHidden: UISlice['setRoofsHidden'];
-  setSelectMore: UISlice['setSelectMore'];
-  showCombatantConditions: UISlice['showCombatantConditions'];
-  hideCombatantConditions: UISlice['hideCombatantConditions'];
-  setGridSettingsOpen: UISlice['setGridSettingsOpen'];
-  setDMScreenOpen: UISlice['setDMScreenOpen'];
-  setDMScreenPage: UISlice['setDMScreenPage'];
-  setGridAlignmentOpen: UISlice['setGridAlignmentOpen'];
-  setFloorPositioning: UISlice['setFloorPositioning'];
-  setDiceLogOpen: UISlice['setDiceLogOpen'];
-  setHotkeyHelpOpen: UISlice['setHotkeyHelpOpen'];
-  setDocsOpen: UISlice['setDocsOpen'];
-  openAssetManager: UISlice['openAssetManager'];
-  openArmarium: UISlice['openArmarium'];
-  closeAssetManager: UISlice['closeAssetManager'];
-  setCommandPaletteOpen: UISlice['setCommandPaletteOpen'];
-  setDiceTrayOpen: UISlice['setDiceTrayOpen'];
-
   // Note: Undo/Redo is added by the history middleware (`store.temporal`, stores/history.ts)
 }
 
@@ -365,20 +332,21 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
   let delayedStorageRef: ReturnType<typeof createDelayedStorage> | null = null;
 
   const createDelayedStorage = (): AtlasPersistStorage<PersistedViewState> => {
+    // The persisted slice last handed to storage. Immer preserves references for
+    // untouched branches, so a shallow key comparison tells us whether anything
+    // that is actually persisted changed since the last write.
+    let lastPersistedState: PersistedViewState | null = null;
     // Create storage lazily but only ONCE to preserve debounce state
     let currentStorage: AtlasPersistStorage<PersistedViewState> | null = null;
 
     const getOrCreateStorage = (): AtlasPersistStorage<PersistedViewState> | null => {
       if (!currentStorage && storeRef) {
-        currentStorage = createAtlasStorage<ViewAtlasState, PersistedViewState>(app, storeRef, plugin);
+        // A save that did not reach the file leaves nothing counted as saved, so the next store change writes again
+        currentStorage = createAtlasStorage<ViewAtlasState, PersistedViewState>(app, storeRef, plugin, () => { lastPersistedState = null; });
       }
       return currentStorage;
     };
 
-    // The persisted slice last handed to storage. Immer preserves references for
-    // untouched branches, so a shallow key comparison tells us whether anything
-    // that is actually persisted changed since the last write.
-    let lastPersistedState: PersistedViewState | null = null;
     const persistedSliceChanged = (next: PersistedViewState): boolean => {
       if (!lastPersistedState) return true;
       const keys = Object.keys(next) as Array<keyof PersistedViewState>;
@@ -442,7 +410,7 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
   const fight: FightBinding = { rules: rulesLookup(app), random: diceRandom };
 
   const store = create<ViewAtlasState>()(
-    withHistory(UNDO_DEPTHS)(
+    withSurfaces(withHistory(UNDO_DEPTHS)(
       subscribeWithSelector(
         persist(
           immer<ViewAtlasState>((set, get) => ({
@@ -571,7 +539,6 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
             if (token) {
               token.x = x;
               token.y = y;
-              draft._audioDirty = true;
             }
           }),
 
@@ -729,7 +696,6 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
                 token.y += dy;
               }
             });
-            draft._audioDirty = true;
           }),
 
           setTokenPositions: (positions) => set((draft) => {
@@ -738,13 +704,16 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
               return;
             }
             positions.forEach(({id, x, y}) => {
-              const token = draft.objects.tokens[id];
+              const token = Object.hasOwn(draft.objects.tokens, id) ? draft.objects.tokens[id] : undefined;
               if (token) {
                 token.x = x;
                 token.y = y;
               }
             });
-            draft._audioDirty = true;
+          }),
+
+          raiseTokens: (ids) => set((draft) => {
+            raiseTokens(draft.objects.tokens, ids);
           }),
 
           dropTokens: (positions, art) => set((draft) => {
@@ -780,7 +749,7 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
                 kind: 'pin',
                 x, 
                 y, 
-                notePath,
+                notePath, ...(options?.link && { link: options.link }),
                 ...placedOnViewedLevel(draft),
               };
               if (icon) {
@@ -795,6 +764,7 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
               if (options?.showName) {
                 newPin.showName = true;
               }
+              if (options?.name) newPin.name = options.name;
               if (isPinLabelKind(icon)) {
                 newPin.label = nextPinLabel(draft.objects.pins, icon);
               }
@@ -841,7 +811,6 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
             // A locked door stays shut until it is unlocked.
             if (wall && (wall.type === 'door' || wall.type === 'secret-door') && wall.locked !== true) {
               wall.closed = !(wall.closed ?? true);
-              draft._audioDirty = true;
             }
           }),
 
@@ -853,10 +822,7 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
               return;
             }
             wall.locked = true;
-            if (!(wall.closed ?? true)) {
-              wall.closed = true;
-              draft._audioDirty = true;
-            }
+            if (!(wall.closed ?? true)) wall.closed = true;
           }),
 
           // Clear all map state when switching maps
@@ -971,11 +937,11 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
           ...createMeasuresActions(set),
           ...createTurnMovesActions(set),
           ...createPlayerFramesActions(set),
-          setSceneSound: (sound) => set((draft) => { draft.sound = readSceneSound(sound); }),
+          ...createSceneSettingsActions(set),
 
           // --- Per-view UI visibility (from uiSlice.ts) ---
-          ...createInitialUIState(loadDrawTool(app)),
-          ...createUIActions(set, (choices) => saveDrawTool(app, choices)),
+          ...createInitialUIState(readDevice(app, DEVICE_PREFERENCES.drawTool)),
+          ...createUIActions(set, (choices) => writeDevice(app, DEVICE_PREFERENCES.drawTool, choices)),
 
         })),
         {
@@ -999,7 +965,7 @@ export function createViewAtlasStore(app: App, viewId: string, plugin?: AtlasVTT
         }
       )
     )
-  )
+  ))
 );
 
   // Set the store reference after creation

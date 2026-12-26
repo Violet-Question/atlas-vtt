@@ -10,8 +10,8 @@ PIXI.js v8, imported from the `pixi.js` package, never Obsidian's bundled v7. Re
 ## Commands
 
 - `npm ci` installs. Node's version is in `.nvmrc`.
-- `npm run check` while you work: typecheck, both lints of the files you changed, the unit tests your change reaches, boundaries, file sizes, documentation references, guards. It stops at the first failure.
-- `npm run verify` before a pull request: typecheck, lint, the lint of the tests, release notes, boundaries, file sizes, documentation references and the unit tests. The directory scan (`npm run lint:scan`), the release channel check, the reporting service's tests, the build and its preflight run only in CI.
+- `npm run check` while you work: typecheck, both lints of the files you changed, the unit tests your change reaches, boundaries, file sizes, names that differ only in case, documentation references, guards. It stops at the first failure.
+- `npm run verify` before a pull request: typecheck, lint, the lint of the tests, release notes, boundaries, file sizes, names that differ only in case, documentation references and the unit tests. The directory scan (`npm run lint:scan`), the release channel check, the reporting service's tests, the build and its preflight run only in CI.
 - `npx vitest run --project unit <file>` runs one test file. A test that needs a DOM starts with `// @vitest-environment jsdom`.
 - `vitest.config.mts` has more projects. None runs in CI and none is run whole out of habit; run the files that cover your change:
   - `slow` (generator invariants, grid detection on drawn maps, visibility sweeps, fuzz tests): `npx vitest run --project slow <file>`.
@@ -59,7 +59,7 @@ Write a comment only for a constraint or a reason the code cannot say. None that
 - Rename or remove a stored id. Files in users' vaults name them. Tests hold the lists (`tests/unit/storedIds/`, and beside their subject for senses, light presets, dice sets and statblock templates); a failing one says what to do.
 - Raise `ATLAS_VERSION` (`src/app/services/MapPersistence.ts`). An older Atlas loads a map with a higher version empty and saves that over the file.
 - Add a network request. The plugin works offline, and every request it makes is disclosed in `README.md` and `PRIVACY.md`.
-- Edit a generated file: `CHANGELOG.md`, `src/app/changelog/releases.json`. `npm run changelog:generate` writes them.
+- Edit a generated file: `CHANGELOG.md`, `src/app/changelog/releases.json`, `src/app/changelog/recentReleases.json`. `npm run changelog:generate` writes them.
 - Change the version in `package.json`, `manifest.json` or `versions.json`. Releases are in `.github/development.md`.
 - Change a check, its configuration or a workflow without saying why in the pull request.
 

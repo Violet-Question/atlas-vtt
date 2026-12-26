@@ -84,7 +84,7 @@ describe('what can be done with a token', () => {
     const actions = ofToken('goblin');
     expect(ids(actions)).toEqual([
       'size', 'height', 'aura', 'visibility', 'vision', 'carry-light', 'duplicate', 'copy', 'save-encounter', 'edit', 'initiative',
-      'link-statblock', 'ring', 'reset', 'kill', 'delete',
+      'link-statblock', 'create-statblock', 'ring', 'reset', 'kill', 'delete',
     ]);
     expect(bar(actions)).toEqual(['edit:Edit', 'duplicate:Duplicate', 'delete:Delete']);
     expect(actions.every((action) => action.kind === 'row' || action.enabled)).toBe(true);
@@ -212,7 +212,7 @@ describe('what can be done with a pin', () => {
     const { store } = scene();
     const id = store.getState().addNotePin(120, 80, 'Notes/Tavern.md');
     const actions = pinActions(store, store.getState().objects.pins[id]!);
-    expect(ids(actions)).toEqual(['open', 'edit', 'preview', 'readable', 'show-name', 'rename', 'duplicate', 'delete']);
+    expect(ids(actions)).toEqual(['open', 'edit', 'preview', 'copy-link', 'readable', 'show-name', 'rename', 'duplicate', 'delete']);
     expect(bar(actions)).toEqual(['edit:Edit', 'duplicate:Duplicate', 'delete:Delete']);
     named(actions, 'delete').run();
     expect(store.getState().objects.pins[id]).toBeUndefined();

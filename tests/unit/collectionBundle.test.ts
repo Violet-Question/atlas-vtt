@@ -2,7 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TFile } from 'obsidian';
 import { ATLAS_VIEW_TYPE } from '../../src/app/atlasViewType';
-import { AssetService } from '../../src/app/services/AssetService';
+import { AssetService, type EncounterAsset } from '../../src/app/services/AssetService';
+import { formatServiceAsset } from '../../src/app/packages/components/asset-manager/utils/assetFormatters';
 import { transferAssets } from '../../src/app/services/assetTransfer/assetTransfer';
 import { groupContents } from '../../src/app/services/collectionBundle/bundleContents';
 import type { BundleFile } from '../../src/app/services/collectionBundle/bundleFormat';
@@ -188,27 +189,6 @@ describe('exporting', () => {
     expect(await creator.assets.getCollection('source')).toMatchObject({ version: 1, author: 'Dungeon Tube', releasedAt: expect.any(Number) });
   });
 
-  it('carries a thumbnail in every format the vault holds it in, also when only the other device\'s has arrived', async () => {
-    const png = TOKEN_THUMB.replace(/\.webp$/, '.png');
-    const pathsOf = async (creator: Vault): Promise<string[]> => {
-      const preview = await prepareCollectionExport(creator.vault.app, creator.assets, 'source');
-      expect(preview.missing).toEqual([]);
-      const bundle = await exportCollectionBundle(creator.vault.app, creator.assets, preview, { kind: 'release', version: 1 });
-      return (await manifestOf(bundle.blob)).files.map((file) => file.vaultPath);
-    };
-
-    const both = await creatorVault();
-    await both.vault.app.vault.create(png, 'THUMB PNG');
-    expect(await pathsOf(both)).toEqual(expect.arrayContaining([TOKEN_THUMB, png]));
-
-    const onlyOther = await creatorVault();
-    await onlyOther.vault.app.vault.create(png, 'THUMB PNG');
-    onlyOther.vault.files.delete(TOKEN_THUMB);
-    const paths = await pathsOf(onlyOther);
-    expect(paths).toContain(png);
-    expect(paths).not.toContain(TOKEN_THUMB);
-  });
-
   it('leaves out the content the user excluded and every file only it uses', async () => {
     const creator = await creatorVault();
     const [scene] = await creator.assets.getAssets('source', 'scene');
@@ -311,6 +291,23 @@ describe('installing', () => {
     expect(fan.vault.files.has('atlas-vtt/collections/source/install.json')).toBe(true);
   });
 
+  it('carries an encounter\'s thumbnail, which the installed encounter shows from the fan\'s vault', async () => {
+    const creator = await creatorVault();
+    const thumbnail = 'atlas-vtt/assets/encounter-thumbnails/encounter-1792500000000.png';
+    await creator.vault.app.vault.create(thumbnail, 'PNG');
+    const [ambush] = await creator.assets.getAssets('source', 'encounter');
+    await creator.assets.updateAsset(ambush!.id, { thumbnailUrl: `app://5ab3/home/creator/Vault/${thumbnail}?1792500000000` } as never);
+    const blob = await exportFrom(creator);
+    expect((await manifestOf(blob)).files).toContainEqual(expect.objectContaining({ vaultPath: thumbnail, role: 'thumbnail' }));
+
+    const fan = await emptyVault();
+    await importInto(fan, blob);
+    expect(fan.vault.files.get(thumbnail)).toBe('PNG');
+    const [installed] = await fan.assets.getAssets('source', 'encounter');
+    const card = formatServiceAsset(installed as EncounterAsset, null, fan.vault.app);
+    expect(card.thumbnailUrl).toBe(`app://vault/${thumbnail}`);
+  });
+
   it('carries the map of every floor of a scene, videos too, and points the installed scene at them', async () => {
     const creator = await creatorVault();
     const upper = 'Maps/Upper floor.webm';
@@ -332,6 +329,25 @@ describe('installing', () => {
     const installed = levels[1]!.background;
     expect(installed).toBe('atlas-vtt/collections/source/files/Upper floor.webm');
     expect(fan.vault.files.get(installed)).toBe('WEBM');
+  });
+
+  it('carries a token whose art is a video, in the bundle format an image token takes, and installs a token that plays it', async () => {
+    const creator = await creatorVault();
+    const formatWithoutVideo = (await manifestOf(await exportFrom(creator))).format;
+    const wisp = 'atlas-vtt/assets/wisp_1.webm';
+    await creator.vault.app.vault.create(wisp, 'WEBM');
+    await creator.assets.addTokenAsset({ name: 'Wisp', imagePath: wisp, showRing: true, collection: 'source', tags: [] });
+
+    const blob = await exportFrom(creator);
+    const manifest = await manifestOf(blob);
+    expect(manifest.files).toContainEqual(expect.objectContaining({ vaultPath: wisp, role: 'token-image' }));
+    expect(manifest.format).toBe(formatWithoutVideo);
+
+    const fan = await emptyVault();
+    await importInto(fan, blob);
+    const installed = (await fan.assets.getAssets('source', 'token')).find((token) => token.name === 'Wisp');
+    expect(installed?.imagePath).toMatch(/\.webm$/);
+    expect(fan.vault.files.get(installed!.imagePath!)).toBe('WEBM');
   });
 
   it('carries scene snapshots with their thumbnails and artwork into the installed collection', async () => {
@@ -1178,7 +1194,7 @@ describe('refreshing the index during an import', () => {
     const filesBefore = new Map(fan.vault.files);
     const write = fan.vault.app.vault.adapter.write.bind(fan.vault.app.vault.adapter);
     fan.vault.app.vault.adapter.write = vi.fn(async (path: string, content: string) => {
-      if (path.endsWith('assets-metadata.json')) throw new Error('Disk full');
+      if (path.includes('assets-metadata.json')) throw new Error('Disk full');
       return write(path, content);
     });
     await expect(apply()).rejects.toThrow('Disk full');

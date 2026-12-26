@@ -8,7 +8,9 @@ import { PinNameLayer, type NamedPin } from './pinNameLayer';
 import { PlayerPins, type PlayerPointSight } from './playerPins';
 import type { LayerVisibility } from './playerSafeFrame';
 import type { PinNameLabel } from './pinNameLabel';
-import { pinGroupScale, pinScreenDiameter, type MapSize } from './pinSizing';
+import { PIN_SCREEN, pinGroupScale, pinScreenDiameter, type MapSize } from './pinSizing';
+import { MarkPoints } from './viewCulling/MarkPoints';
+import { inRecordOrder } from '../utils/recordOrder';
 import { pinSize } from '../styles/designTokens';
 import type { PinIconId } from '../types/pinIcons';
 import { destroyTree } from "./utils/destroyTree";
@@ -28,6 +30,7 @@ import { everyLevelObjects, levelObjects } from '../levels/levelObjects';
 import { pinNameBoxes } from './pinNameLayout';
 import { dragThreshold, pointerReach, ReachPick } from './utils/pointerReach';
 import { watchDarkTheme } from './utils/canvasBadgeColors';
+import type { CanvasAudience } from './audience/CanvasAudience';
 
 /** True when anything other than the position changed, which means the pin's graphics must be rebuilt. */
 function differsBeyondPosition(pin: NotePin, prev: NotePin | undefined): boolean {
@@ -72,6 +75,17 @@ export class PinRenderer {
   private pinSprites: Record<string, Container> = {};
   /** The pins as drawn, by pin id: they turn into dots and back, and their names are laid out again, as the map zooms. */
   private pinFaces = new Map<string, DrawnPin>();
+  /** How far a pin with its name reaches from its point at most, in CSS pixels: what is still drawn past the view's edge. */
+  private reachPx: number = PIN_SCREEN.max;
+  /** Where each pin stands: what a pointer finds pins by, and what the view's culler draws them and their names by. */
+  readonly marks = new MarkPoints({
+    cull: (id, culled) => {
+      const group = this.pinSprites[id];
+      if (group) group.renderable = !culled;
+    },
+    reach: (zoomOut) => (this.reachPx * zoomOut) / (this.viewport.scale.x > 0 ? this.viewport.scale.x : 1),
+    culled: () => this.layoutNames(),
+  });
   /** The placement preview as drawn, sized like the pins. */
   private previewFace: DrawnPin | null = null;
   /** The names of these pins, above the fog. */
@@ -88,7 +102,7 @@ export class PinRenderer {
   private readonly reached = new ReachPick<string>();
   private _notePinToolViewportListener: ((e: FederatedPointerEvent) => void) | null = null;
   private _viewportPinClickListener: ((e: FederatedPointerEvent) => void) | null = null;
-  private isPlayerView: boolean;
+  private readonly isPlayerView: boolean;
   private pinnedSceneLevels: PinnedSceneLevels | null = null;
   private store: ViewAtlasStore;
   private iconTextureCache: Map<PinIconId, Texture | null> = new Map();
@@ -102,11 +116,11 @@ export class PinRenderer {
   private pinPreviewUpdateHandler: ((data: { x: number; y: number; icon: string }) => void) | null = null;
   private pinPreviewUpdateIconHandler: ((data: { icon: string }) => void) | null = null;
   
-  constructor(viewport: Viewport, eventBus: EventEmitter, store: ViewAtlasStore, isPlayerView: boolean = false) {
+  constructor(viewport: Viewport, eventBus: EventEmitter, store: ViewAtlasStore, private readonly audience: Pick<CanvasAudience, 'showsPlayers' | 'onChange'>) {
     this.viewport = viewport;
     this.eventBus = eventBus;
     this.store = store;
-    this.isPlayerView = isPlayerView;
+    this.isPlayerView = store.getState().isPlayerView;
     
     this.pinContainer = new Container();
     this.pinContainer.label = 'pins';
@@ -134,18 +148,8 @@ export class PinRenderer {
       (state: ViewAtlasState) => state.grid,
       () => this.repositionPins(),
     );
-    // The player window mirrors this canvas, so pins must vanish with the GM view
-    const unsubscribeGMView = this.store.subscribe(
-      (state: ViewAtlasState) => state.isGMView,
-      () => {
-        this.pinContainer.visible = !this.arePinsHidden();
-        this.nameLayer.view.visible = this.pinContainer.visible;
-        // Session view shows the players' pins on this canvas, as their frame does
-        this.players.setShown(!this.isPlayerView && !this.store.getState().isGMView);
-        if (this.players.view.visible) this.players.refresh();
-      },
-      { fireImmediately: true }
-    );
+    const unsubscribeAudience = audience.onChange(() => this.followAudience());
+    this.followAudience();
     // While the canvas shows the players' view, what they see follows every change of the scene
     const unsubscribeScene = this.store.subscribe(() => {
       if (this.players.view.visible) this.schedulePlayersRefresh();
@@ -153,7 +157,7 @@ export class PinRenderer {
     this._unsubscribeFromStore = () => {
       unsubscribePins();
       unsubscribeHexGrid();
-      unsubscribeGMView();
+      unsubscribeAudience();
       unsubscribeScene();
     };
     this._notePinToolViewportListener = (e: FederatedPointerEvent) => {
@@ -260,17 +264,21 @@ export class PinRenderer {
     this.players.rescale();
   }
 
-  /** Draws every name for the zoom, then hides those under a dot, too wide for the map or covering another name or pin. */
+  /**
+   * Lays the names out over every pin, hiding those under a dot, too wide for the map or covering another name
+   * or pin, and draws for the zoom the names of the pins the view draws.
+   */
   private layoutNames(): void {
     this.nameLayer.sync(namedPins(this.pinFaces, this.pinSprites));
     const names = shownNames(this.pinFaces);
     if (names.size === 0) return;
     const scale = this.getPinScale();
     const zoom = this.viewport.scale.x;
-    for (const label of names.values()) label.draw(scale, zoom);
-    const shown = pinNameBoxes(names, this.pinSprites, scale, this.mapSize()?.width ?? null);
-    for (const [id, face] of this.pinFaces) {
-      if (face.name) face.name.view.visible = shown.has(id);
+    const shown = pinNameBoxes(names, this.pinSprites, scale, zoom, this.mapSize()?.width ?? null);
+    for (const [id, label] of names) {
+      if (this.pinSprites[id]?.renderable === false) continue;
+      label.draw(scale, zoom);
+      label.view.visible = shown.has(id);
     }
   }
 
@@ -286,7 +294,10 @@ export class PinRenderer {
   private repositionPins(): void {
     for (const pin of Object.values(levelObjects(this.store.getState()).pins)) {
       const position = this.pinPosition(pin);
-      this.pinSprites[pin.id]?.position.set(position.x, position.y);
+      const group = this.pinSprites[pin.id];
+      if (!group) continue;
+      group.position.set(position.x, position.y);
+      this.marks.set(pin.id, position);
     }
     this.layoutNames();
   }
@@ -374,9 +385,22 @@ export class PinRenderer {
     });
   }
 
-  /** Pins are DM-only: hidden in player views and whenever the DM previews the player perspective. */
+  /** The GM's pins are hidden whenever the canvas shows the players' picture: a player view, session view, the peek key held. */
   private arePinsHidden(): boolean {
-    return this.isPlayerView || !this.store.getState().isGMView;
+    return this.audience.showsPlayers();
+  }
+
+  /** The canvas shows the players' pins in place of the GM's while it shows their picture, as their frame does; a player view shows none. */
+  private followAudience(): void {
+    const hidden = this.arePinsHidden();
+    this.pinContainer.visible = !hidden;
+    this.nameLayer.view.visible = !hidden;
+    const shown = hidden && !this.isPlayerView;
+    // Their sight changed while they are shown: a glide tells of it many times a frame, the pins follow once
+    if (shown && this.players.view.visible) this.schedulePlayersRefresh();
+    if (shown === this.players.view.visible) return;
+    this.players.setShown(shown);
+    if (shown) this.players.refresh();
   }
 
   /** Geometry-based hit test: returns the pinId at (worldX, worldY), or null. */
@@ -390,7 +414,7 @@ export class PinRenderer {
     const hitRadius = Math.max(pinSize.badgeRadius * this.getPinScale(), pointerReach(MIN_HIT_RADIUS) / zoom);
 
     const pick = this.reached.begin(hitRadius * hitRadius);
-    for (const id in pins) {
+    for (const id of inRecordOrder(pins, this.marks.near({ x: worldX, y: worldY }, hitRadius))) {
       const pin = pins[id];
       // A linked pin is part of its hex, which handles the pointer
       if (!pin || isShownAsHex(pin, layout)) continue;
@@ -506,6 +530,7 @@ export class PinRenderer {
     const face = drawPinFace({ ...pin, icon: iconType }, (icon) => this.getIconTexture(icon), { marks: true, named });
     face.fitTo(pinScreenDiameter(this.viewport.scale.x, this.mapSize()));
     if (named) this.pinFaces.set(pin.id, face);
+    if (face.name) this.reachPx = Math.max(this.reachPx, face.name.screenReach());
     else this.previewFace = face;
     return face.view;
   }
@@ -547,6 +572,7 @@ export class PinRenderer {
           delete this.pinSprites[id];
         }
         this.pinFaces.delete(id);
+        this.marks.delete(id);
       }
     }
 
@@ -560,6 +586,7 @@ export class PinRenderer {
         if (pin === prevPin) continue;
         const position = this.pinPosition(pin);
         pinGroup.position.set(position.x, position.y);
+        this.marks.set(id, position);
         pinGroup.visible = true;
         // Dragging only moves the pin; its graphics are rebuilt when what they show changes
         if (!differsBeyondPosition(pin, prevPin)) continue;
@@ -592,6 +619,7 @@ export class PinRenderer {
 
       container.addChild(pinGroup);
       this.pinSprites[id] = pinGroup;
+      this.marks.set(id, position);
     }
     this.layoutNames();
   };
@@ -711,6 +739,7 @@ export class PinRenderer {
     if (this.pinContainer) {
         destroyTree(this.pinContainer, { textures: true });
     }
+    this.marks.clear();
     this.pinSprites = {};
     this.pinFaces.clear();
     this.previewFace = null;

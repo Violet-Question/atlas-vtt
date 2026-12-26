@@ -16,6 +16,7 @@
 @use '../src/app/online/gm/styles/dock';
 @use '../src/app/online/marks/styles/marks';
 @use '../src/app/online/tableLog/styles/table-log';
+@use '../src/app/online/gmScreen/look/look-probe';
 @use '../src/app/noteDice/note-dice';
 @use './native-tooltips';
 @use './native-checkboxes';
@@ -165,6 +166,7 @@ body.theme-light {
   @import '../src/app/react/components/dm-screen/sound/library/library-rows.scss';
   @import '../src/app/react/components/dm-screen/sound/library/library-foot.scss';
   @import '../src/app/react/components/dm-screen/sound/library/library-offers.scss';
+  @import '../src/app/react/components/dm-screen/sound/library/library-music-packs.scss';
   @import '../src/app/react/components/dm-screen/sound/library/library-narrow.scss';
   @import '../src/app/react/components/dm-screen/sound/library/library-sort.scss';
   @import '../src/app/react/components/player-dashboard.scss';
@@ -222,6 +224,7 @@ body.theme-light {
   @import '../src/app/react/components/collection-settings/dice-lab/dice-set-picker.scss';
   @import '../src/app/react/components/collection-settings/dice-lab/dice-step.scss';
   @import '../src/app/services/note-preview-window.scss';
+  @import '../src/app/services/book-page-preview.scss';
   @import '../src/app/services/embedded-leaf.scss';
   @import '../src/app/react/components/atlas-toast.scss';
   @import '../src/app/ui/text-input-dialog.scss';
@@ -792,12 +795,6 @@ body.theme-light {
   // States of the buttons in a bar's menus (tool groups, the player window bar) that the bar's
   // button rules above would flatten
   #{$toolbars} .atlas-dropdown-content button.btn {
-    &.atlas-dropdown-mode-btn--active {
-      background: transparent !important;
-      color: var(--interactive-accent) !important;
-      border: $border-width-s solid var(--interactive-accent) !important;
-    }
-
     &.atlas-dropdown-btn--destructive {
       color: var(--text-error) !important;
 
@@ -974,6 +971,26 @@ body.theme-light {
   }
 }
 
+// What a plugin lays over an Atlas view (`views.overlayHost`), in the tab's leaf beside the view. It carries the root
+// class itself, so the rule is compound. It takes no presses, so the map stays usable around the plugin's panels.
+.atlas-vtt-plugin.atlas-plugin-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: $z-atlas-view-overlay;
+  pointer-events: none;
+
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+// While Atlas shows something over the whole view, the view's element says so (`useViewCover`) and the host beside it
+// lies under it, unless its plugin holds the view modal: a modal panel under an inert view would trap the GM.
+[data-atlas-covered] ~ .atlas-vtt-plugin.atlas-plugin-overlay:not([data-atlas-modal]) {
+  z-index: $z-atlas-view-overlay-covered;
+}
+
 // Hide Obsidian's native view header (forward/back nav) in Atlas views. On mobile it stays: it holds
 // the navigation and the sidebar toggles, which have no other place there.
 body:not(.is-mobile) .workspace-leaf-content[data-type="atlas-vtt"] {
@@ -1093,7 +1110,8 @@ body {
 // Corners are concentric: the icon row spans the top, $surface-inset inside the surface with a
 // control's corner (`--pin-inset-radius`), and the row's buttons $surface-inset inside the row with
 // `$control-inset-radius` (`--pin-btn-radius`, set on the row). The results light up as rows at
-// $surface-inset too; the name switch and the search stand on the menus' text edge, $spacing-m inside the padding.
+// $surface-inset too, and the search is a row like them; the name switch stands on the menus' text edge,
+// $spacing-m inside the padding.
 
 .atlas-note-pin-dropdown {
   --pin-btn-radius: #{$radius-m};
@@ -1118,21 +1136,19 @@ body {
   }
 
   // ── Search ─────────────────────────────────────────────────────
-  // Between the icon row and the results, on the menus' text edge ($spacing-m inside the padding).
+  // A row like the results under it, as wide as the icon row and without a frame: its icon stands
+  // over theirs and what is typed over their names.
   .pin-search-wrapper {
-    position: relative;
+    @include atlas-flex-row($gap: $spacing-s);
     flex-shrink: 0;
-    margin-inline: $spacing-m;
+    min-height: var(--input-height);
+    padding: 0 $spacing-s;
 
     .pin-search-icon {
-      position: absolute;
-      left: $spacing-s;
-      top: 50%;
+      flex-shrink: 0;
       width: $icon-s;
       height: $icon-s;
-      transform: translateY(-50%);
       color: var(--text-faint);
-      pointer-events: none;
 
       svg {
         width: 100%;
@@ -1142,9 +1158,9 @@ body {
   }
 
   .pin-search-input {
-    @include atlas-text-input;
-    padding-left: calc(#{$spacing-s} + #{$icon-s} + #{$spacing-s});
-    border-radius: $radius-m;
+    @include atlas-flush-input;
+    // The whole height of the row takes the click
+    align-self: stretch;
   }
 
   // ── Results ────────────────────────────────────────────────────
@@ -1238,6 +1254,12 @@ body {
   .pin-result-badge.is-encounters {
     color: var(--color-orange);
     background: color-mix(in oklch, var(--color-orange) 14%, transparent);
+  }
+
+  .pin-result-badge.is-book,
+  .pin-result-badge.is-bookmark {
+    color: var(--text-muted);
+    background: var(--background-modifier-hover);
   }
 
   .pin-header-level {

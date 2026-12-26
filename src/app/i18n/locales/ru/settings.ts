@@ -58,7 +58,7 @@ export const settings: Translation = {
   'settings.updates.viewChangelog': 'Открыть список изменений',
   'settings.updates.whatsNew': 'Что нового',
   'settings.maps.animate': 'Анимировать карты',
-  'settings.maps.animateHint': 'Видеокарты воспроизводятся. Если выключено, показывается их первый кадр.',
+  'settings.maps.animateHint': 'Анимированные карты и токены, а также погода, движутся. Если выключено, всё замирает.',
   'settings.maps.heading': 'Карты',
   'settings.storage.clear': 'Очистить',
   'settings.storage.heading': 'Данные на устройстве',
@@ -78,4 +78,5 @@ export const settings: Translation = {
   'settings.navigation.fingersPanHint': 'Перо рисует, закрашивает и измеряет. Один палец двигает карту, а касание по-прежнему ставит то, что ставит инструмент.',
   'settings.navigation.fingersTool': 'Использовать инструмент',
   'settings.navigation.fingersToolHint': 'Один палец рисует, закрашивает и измеряет, как перо. Двумя пальцами карту двигают и масштабируют.',
+  'settings.optionalTabs.heading': 'Дополнительные вкладки',
 };

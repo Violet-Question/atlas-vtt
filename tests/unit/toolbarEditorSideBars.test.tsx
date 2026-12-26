@@ -31,23 +31,23 @@ setUpToolbarTestDom();
 
 describe('the keyboard shortcuts button in the toolbar editor', () => {
   it('hides with Delete, keeps ? working, and comes back from the tray', () => {
-    const harness = renderToolbar({ sideBars: { online: false } });
+    const harness = renderToolbar({ sideBars: true });
     startEditing(harness);
     const help = handle(harness.container, 'help');
     act(() => { help.focus(); });
     fireEvent.keyDown(help, { key: 'Delete' });
-    expect(harness.settings.getToolbarLayout()).toEqual({ hidden: ['help'] });
+    expect(harness.settings.get('toolbar')).toEqual({ hidden: ['help'] });
     expect(sideSlot(harness.container, 'help').hidden).toBe(true);
     expect(trayIds(harness.container)).toEqual(['help']);
     expect(liveRegion(harness.container)).toBe('Keyboard shortcuts hidden. ? still opens them.');
 
     fireEvent.keyDown(handle(harness.container, 'help', 'tray'), { key: 'Enter' });
-    expect(harness.settings.getToolbarLayout()).toEqual({});
+    expect(harness.settings.get('toolbar')).toEqual({});
     expect(sideSlot(harness.container, 'help').hidden).toBe(false);
   });
 
   it('is the last of the bar\'s handles for the arrow keys', () => {
-    const harness = renderToolbar({ sideBars: { online: false } });
+    const harness = renderToolbar({ sideBars: true });
     startEditing(harness);
     const palette = handle(harness.container, 'palette');
     act(() => { palette.focus(); });
@@ -57,15 +57,8 @@ describe('the keyboard shortcuts button in the toolbar editor', () => {
 });
 
 describe('online play\'s button in the toolbar editor', () => {
-  it('has no place and no tray slot while online play is off', () => {
-    const harness = renderToolbar({ sideBars: { online: false }, stored: { hidden: ['online'] } });
-    startEditing(harness);
-    expect(harness.container.querySelector('.atlas-side-bar[data-side-bar="online"]')).toBeNull();
-    expect(harness.container.querySelector('[data-tray-item="online"]')).toBeNull();
-  });
-
   it('hides from its menu with the room the row kept for it, and shows again', async () => {
-    const harness = renderToolbar({ sideBars: { online: true } });
+    const harness = renderToolbar({ sideBars: true });
     expect(harness.container.querySelector('.atlas-online-place')).not.toBeNull();
     expect(harness.container.querySelector('.atlas-bottom-toolbar-row__start > .atlas-online-room')).not.toBeNull();
     startEditing(harness);
@@ -78,14 +71,14 @@ describe('online play\'s button in the toolbar editor', () => {
 
     fireEvent.contextMenu(handle(harness.container, 'online'), { clientX: 10, clientY: 10 });
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Hide' }));
-    expect(harness.settings.getToolbarLayout()).toEqual({ hidden: ['online'] });
+    expect(harness.settings.get('toolbar')).toEqual({ hidden: ['online'] });
     expect(sideSlot(harness.container, 'online').hidden).toBe(true);
     expect(harness.container.querySelector('.atlas-online-room')).toBeNull();
     expect(trayIds(harness.container)).toEqual(['online']);
     expect(liveRegion(harness.container)).toBe('Online play hidden.');
 
     fireEvent.keyDown(handle(harness.container, 'online', 'tray'), { key: 'Enter' });
-    expect(harness.settings.getToolbarLayout()).toEqual({});
+    expect(harness.settings.get('toolbar')).toEqual({});
     expect(sideSlot(harness.container, 'online').hidden).toBe(false);
   });
 });

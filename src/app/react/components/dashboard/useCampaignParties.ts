@@ -5,7 +5,8 @@ import type { Campaign } from '../../../campaigns/campaignTypes';
 import { scenePlacedTokens } from '../../../campaigns/scenePlacedTokens';
 import { isElementShown } from '../../../platform/elementShown';
 import { AssetService } from '../../../services/AssetService';
-import { resourceUrl } from './libraryPictures';
+import { whenResourceUrl } from './libraryPictures';
+import { REFRESH_ASSETS } from '../../../services/assetEvents';
 
 /** A player character's face, with its art as a resource URL. */
 export interface PartyFace extends PartyMember {
@@ -31,10 +32,10 @@ async function readParties(app: App, lastScenes: ReadonlyMap<string, string>): P
     if (!path) return;
     paths.add(path);
     const placed = await scenePlacedTokens(app, path);
-    const faces = placed ? partyOf(placed, tokens).flatMap((member) => {
-      const src = resourceUrl(app, member.artPath);
+    const faces = placed ? (await Promise.all(partyOf(placed, tokens).map(async (member) => {
+      const src = await whenResourceUrl(app, member.artPath);
       return src ? [{ ...member, src }] : [];
-    }) : [];
+    }))).flat() : [];
     if (faces.length > 0) parties.set(campaignId, faces);
   }));
   return { parties, paths };
@@ -92,7 +93,7 @@ export function useCampaignParties(app: App, campaigns: readonly Campaign[], roo
     stale = true;
     loadIfShown();
     const workspaceRefs = [
-      app.workspace.on('atlas-vtt:refresh-assets', reloadLater),
+      app.workspace.on(REFRESH_ASSETS, reloadLater),
       // A dashboard in a tab behind others is hidden; it catches up once it is shown.
       app.workspace.on('active-leaf-change', loadIfShown),
       app.workspace.on('layout-change', loadIfShown),

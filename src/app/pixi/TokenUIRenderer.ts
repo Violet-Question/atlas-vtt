@@ -31,6 +31,7 @@ import { MOTION_SLOW_MS, prefersReducedMotion } from '../utils/motion';
 import { t } from '../i18n';
 import { actsOnPress } from './input/pressTargets';
 import { squareCorners, uiCorner } from './utils/squareCorners';
+import { TOKEN_RESIZE_ENDED, TOKEN_RESIZE_STARTED, TOKEN_TURN_ENDED, TOKEN_TURN_STARTED } from './tokenTurnEvents';
 
 /** Above the bars, whose views stand at 10. */
 const RESOURCE_MARK_Z_INDEX = 11;
@@ -122,10 +123,16 @@ export class TokenUIRenderer {
   public measurementProvider: (() => MeasurementSettings) | null = null;
   /** The resources of the map's collection, in the order they show. */
   public resourceDefsProvider: ResourceDefsProvider = () => [];
-  /** Viewport zoom, for the constant on-screen size of a selected token's UI; none in the player view. */
+  /** Zoom of the view rendering this UI, for screen-sized parts (selected UI, condition card, height chip). */
   public zoomProvider: (() => number) | null = null;
   /** Receives every new UI scale, so the +/- controls can match the bars. */
   public onScaleChange: ((scale: number) => void) | null = null;
+  /**
+   * Hears that the UI may reach elsewhere in the world: its scale changed (a selected token's
+   * follows the zoom) or a part of it showed or hid. Whoever finds tokens by where they are drawn
+   * measures this one again.
+   */
+  public onExtentChange: (() => void) | null = null;
   
 
   /** Bar value changes animate on `ticker`, in step with the frames it renders; `doc` is the document of the canvas it is drawn on. */
@@ -202,12 +209,12 @@ export class TokenUIRenderer {
 
   private setupGestureListeners(): void {
     // Listen for token resize events to hide/show UI elements
-    window.addEventListener('atlas-token-resize-started', this.onResizeStarted);
-    window.addEventListener('atlas-token-resize-ended', this.onResizeEnded);
+    window.addEventListener(TOKEN_RESIZE_STARTED, this.onResizeStarted);
+    window.addEventListener(TOKEN_RESIZE_ENDED, this.onResizeEnded);
     
     // Listen for token rotation events to hide/show UI elements
-    window.addEventListener('atlas-token-rotation-started', this.onRotationStarted);
-    window.addEventListener('atlas-token-rotation-ended', this.onRotationEnded);
+    window.addEventListener(TOKEN_TURN_STARTED, this.onRotationStarted);
+    window.addEventListener(TOKEN_TURN_ENDED, this.onRotationEnded);
   }
   
   /**
@@ -536,9 +543,9 @@ export class TokenUIRenderer {
     if (this.currentTokenSize <= 0) return;
     this.zoomMissed = !this.followsZoom();
     if (this.zoomMissed) return;
-    this.layoutUIScale();
     const { ringRadius, cardScale } = this.conditionsLayout();
     this.conditionUI.setCardScale(ringRadius, cardScale);
+    this.layoutUIScale();
   }
 
   /** Whether something this UI shows follows the zoom: a selected token's size, the height chip, the conditions card. */
@@ -546,9 +553,14 @@ export class TokenUIRenderer {
     return this.emphasis.value > 0 || this.emphasis.targetValue > 0 || this.heightChip.view.visible || this.conditionUI.cardShown;
   }
 
-  /** Places what follows the zoom, if the zoom changed while nothing of it showed. */
-  private catchUpZoom(): void {
+  /**
+   * What shows of the UI changed: places what follows the zoom, if the zoom changed while nothing of
+   * it showed, and has the UI measured again (laying it out has it measured). A UI that stays laid
+   * out for a zoom gone by shows nothing that follows the zoom, so it reaches no further than measured.
+   */
+  private shownChanged(): void {
     if (this.zoomMissed) this.refreshScale();
+    else this.onExtentChange?.();
   }
 
   /** Redraws the condition badges from the current definitions, e.g. after an icon or colour was edited. */
@@ -600,7 +612,7 @@ export class TokenUIRenderer {
   /** The chip steps aside while its token is resized, turned, pressed or dragged, as the conditions card does. */
   private updateHeightChipVisibility(): void {
     this.heightChip.view.visible = this.heightText !== '' && !this.isHiddenDuringResize && !this.isHiddenDuringRotation && !this.isHeld;
-    this.catchUpZoom();
+    this.shownChanged();
   }
 
   /** Eases the UI to a selected token's on-screen size, or back to rest while unselected or held. */
@@ -609,7 +621,7 @@ export class TokenUIRenderer {
     if (target === this.emphasis.targetValue) return;
     if (prefersReducedMotion(this.doc.body)) this.emphasis.jumpTo(target);
     else this.emphasis.animateTo(target);
-    this.catchUpZoom();
+    this.shownChanged();
   }
 
   /** The scale of a selected token's UI: its constant size on screen, never below the resting size. */
@@ -659,6 +671,7 @@ export class TokenUIRenderer {
     // A selected token's text keeps a constant screen size, which the resting resolution covers
     this.setTextResolution(tokenTextResolution(resting));
     this.onScaleChange?.(scale);
+    this.onExtentChange?.();
   }
 
   /** Re-rasterises the nameplate and bar numbers only when their resolution changes. */
@@ -681,23 +694,17 @@ export class TokenUIRenderer {
 
   /** The conditions card is for looking at a token: selecting, pressing or dragging it hides the card. */
   private updateConditionCard(): void {
-    this.conditionUI.setHovered(this.showsConditionCard());
-    this.catchUpZoom();
-  }
-
-  /** Whether the card naming the token's conditions shows: the token is looked at, not selected, pressed or dragged. */
-  public showsConditionCard(): boolean {
-    return this.isPlainHover && !this.isSelected && !this.isHeld;
+    this.conditionUI.setHovered(this.isPlainHover && !this.isSelected && !this.isHeld);
+    this.shownChanged();
   }
 
   /**
-   * Shows the conditions card or hides it whatever this UI's own hover: the players' picture shows the card the GM's
-   * canvas shows (`UIManager.getPlayerViewLayers`), and the online page the card of the token under a player's pointer.
-   * The bars' numbers and the nameplate stay at rest, as `setHoverState` would not leave them.
+   * Shows the conditions card or hides it whatever this UI's own hover: used by an online player
+   * view to show the card of the token under a player's pointer while leaving bars and nameplate at rest.
    */
   public showConditionCard(shown: boolean): void {
     this.conditionUI.setHovered(shown);
-    this.catchUpZoom();
+    this.shownChanged();
   }
   
   /** Where the token lies in the pile, which this UI follows. */
@@ -818,10 +825,10 @@ export class TokenUIRenderer {
     }
     
     // Clean up window listeners
-    window.removeEventListener('atlas-token-resize-started', this.onResizeStarted);
-    window.removeEventListener('atlas-token-resize-ended', this.onResizeEnded);
-    window.removeEventListener('atlas-token-rotation-started', this.onRotationStarted);
-    window.removeEventListener('atlas-token-rotation-ended', this.onRotationEnded);
+    window.removeEventListener(TOKEN_RESIZE_STARTED, this.onResizeStarted);
+    window.removeEventListener(TOKEN_RESIZE_ENDED, this.onResizeEnded);
+    window.removeEventListener(TOKEN_TURN_STARTED, this.onRotationStarted);
+    window.removeEventListener(TOKEN_TURN_ENDED, this.onRotationEnded);
     
     this.conditionUI.destroy();
 

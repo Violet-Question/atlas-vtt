@@ -4,12 +4,14 @@ import { Point, Texture, type Container, type EventSystem, type FederatedPointer
 import { Viewport } from 'pixi-viewport';
 import { EventEmitter } from '../../../src/app/utils/typedEmitter';
 import { PinRenderer } from '../../../src/app/pixi/PinRenderer';
+import { viewAudience } from '../../helpers/viewAudience';
 import { NotePinTool } from '../../../src/app/tools/NotePinTool';
 import { MapService } from '../../../src/app/services/MapService';
 import type { RendererService } from '../../../src/app/services/RendererService';
 import { createViewAtlasStore, type ViewAtlasStore } from '../../../src/app/storeFactory';
-import { captureSceneFrame } from '../../../src/app/pixi/sceneFrameCapture';
-import { captureWithLayerVisibility } from '../../../src/app/pixi/playerSafeFrame';
+import { pinsPicture } from '../../../src/app/pixi/picture/viewPictureParts';
+import { scenePicture } from '../../helpers/pictures';
+import { captureWithLayerVisibility } from '../../helpers/layerCapture';
 import { levelObjects } from '../../../src/app/levels/levelObjects';
 import { showNotice } from '../../../src/app/ui/notice';
 import type { NotePin } from '../../../src/app/types';
@@ -79,7 +81,7 @@ describe('Placing many note pins', () => {
     service = new MapService(app, eventBus, store);
     const events = { domElement: document.createElement('canvas') } as unknown as EventSystem;
     viewport = new Viewport({ screenWidth: 1400, screenHeight: 1400, worldWidth: 1400, worldHeight: 1400, events });
-    renderer = new PinRenderer(viewport, eventBus, store);
+    renderer = new PinRenderer(viewport, eventBus, store, viewAudience(store, eventBus).audience);
     renderer.setMapSize(() => ({ width: 1400, height: 1400 }));
     tool = new NotePinTool(eventBus, app, store);
   });
@@ -171,9 +173,9 @@ describe('Placing many note pins', () => {
 
       if (index % 5 === 4) {
         // A thumbnail shows no pin and puts them back, also when its render fails
-        const parts = { gmViewLayers: [], markerLayers: renderer.pictureLayers(), lighting: undefined };
-        captureSceneFrame(parts, { x: 0, y: 0, resolution: 1 }, () => expect(renderer.getPinContainer().visible).toBe(false));
-        expect(() => captureSceneFrame(parts, { x: 0, y: 0, resolution: 1 }, () => { throw new Error('lost context'); })).toThrow('lost context');
+        const parts = { pins: pinsPicture(renderer) };
+        scenePicture(parts, { x: 0, y: 0, resolution: 1 }, () => expect(renderer.getPinContainer().visible).toBe(false));
+        expect(() => scenePicture(parts, { x: 0, y: 0, resolution: 1 }, () => { throw new Error('lost context'); })).toThrow('lost context');
         captureWithLayerVisibility(renderer.playerLayers(), () => undefined, () => expect(renderer.getPinContainer().visible).toBe(false));
         expectPinsShown(`${step}, after pictures`);
       }

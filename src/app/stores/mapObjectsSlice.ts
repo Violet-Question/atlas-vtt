@@ -12,12 +12,13 @@ import { aurasToTokenLevels } from '../measure/auraUpkeep';
 import { placeTokens, raiseTokens } from './tokenStacking';
 import { isOffMap } from '../tokens/offMap';
 import type { SceneLevel } from '../types/sceneLevelTypes';
-import { placedOnViewedLevel, viewedLevelId } from '../levels/sceneLevels';
+import { placedOnViewedLevel, placedOnViewedLevels, viewedLevelId } from '../levels/sceneLevels';
 import { levelObjects } from '../levels/levelObjects';
 import { levelLinkList, MAX_LEVEL_LINKS } from '../levels/levelLinks';
 import { placedLevelLink } from '../levels/levelLinkCopies';
 import { isRecord } from '../utils/guards';
 import { newId } from '../utils/ids';
+import { openIn } from './viewSurfaces';
 import { placedAnnotationCopies } from '../annotations/annotationCopies';
 import { annotationRoom } from '../annotations/annotationList';
 import { orderOnTop } from '../annotations/annotationStack';
@@ -41,12 +42,10 @@ interface MapObjectsStoreState {
   objects: CopyableCollections;
   grid: GridState | null;
   selectedIds: string[];
-  _audioDirty: boolean;
   levels?: SceneLevel[] | undefined;
   viewedLevel?: string | null | undefined;
   activeTool: string;
   levelLinkPopover: string | null;
-  measurePopover: string | null;
 }
 
 type ImmerSet = (fn: (draft: MapObjectsStoreState) => void) => void;
@@ -64,7 +63,7 @@ function addLinkCopies(draft: MapObjectsStoreState, content: MapObjectContent, r
     draft.objects.levelLinks[id] = { id, kind: 'level-link', ...placed };
     ids.push(id);
   }
-  if (ids.length > 0 && draft.activeTool === 'stairs') draft.levelLinkPopover = ids[ids.length - 1]!;
+  if (ids.length > 0 && draft.activeTool === 'stairs') openIn(draft, 'levelLinkPopover', ids[ids.length - 1]!);
   return ids;
 }
 
@@ -98,10 +97,15 @@ function addCopies(draft: MapObjectsStoreState, content: MapObjectContent, linkR
     objects.pins[id] = isPinLabelKind(pin.icon) ? { ...pin, id, label: nextPinLabel(objects.pins, pin.icon), ...level } : { ...pin, id, ...level };
     ids.push(id);
   }
-  if (ids.length > 0) draft.selectedIds = ids;
-  if (content.tokens.length > 0) {
-    draft._audioDirty = true;
+  // Last, so token copies come first and line up with the tokens they copy (`copyDragSelection`). A light lies on the levels the view shows, as a new one does.
+  const lightLevels = placedOnViewedLevels(draft);
+  for (const light of content.lights ?? []) {
+    objects.lights ??= {};
+    const id = newId('light');
+    objects.lights[id] = { ...light, id, ...lightLevels };
+    ids.push(id);
   }
+  if (ids.length > 0) draft.selectedIds = ids;
   return [...ids, ...addLinkCopies(draft, content, linkRoom)];
 }
 

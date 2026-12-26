@@ -37,7 +37,7 @@ const { ImageTakeover } = await import('../../src/app/online/gm/image/imageTakeo
 const ART = 'Art/handout.png';
 
 const ROPE: LootDraw = { id: 'rope', notePath: 'Loot.md', source: [], name: 'Rope', price: '1 sp', description: '', properties: [] };
-const takeBack = (): HTMLElement | null => screen.queryByRole('button', { name: 'Take back the handout' });
+const takeBack = (): HTMLElement | null => screen.queryByRole('button', { name: 'Dismiss handout' });
 
 describe('the player window bar', () => {
   beforeEach(() => {
@@ -120,7 +120,6 @@ describe('the player window bar', () => {
 
   it('says how online players play in what players see, with online play\'s own switches, and drops the window\'s rows while it is closed', () => {
     playerWindowStore.setState({ isOpen: false });
-    vi.spyOn(context.settings as SettingsService, 'isExperimentalOn').mockReturnValue(true);
     act(() => tableControlsStore.setState({ online: true }));
     render(<PlayerWindowBar view={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Table settings' }));
@@ -133,17 +132,10 @@ describe('the player window bar', () => {
     expect(screen.queryByRole('button', { name: 'Table settings' })).toBeNull();
   });
 
-  it('lets the GM set the play mode before a table runs, while online play is switched on', () => {
-    vi.spyOn(context.settings as SettingsService, 'isExperimentalOn').mockReturnValue(true);
+  it('lets the GM set the play mode before a table runs', () => {
     render(<PlayerWindowBar view={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Table settings' }));
     expect(screen.getByRole('radiogroup', { name: 'Play mode' })).toBeTruthy();
-  });
-
-  it('keeps the play mode out of what players see while online play is switched off', () => {
-    render(<PlayerWindowBar view={null} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Table settings' }));
-    expect(screen.queryByRole('radiogroup', { name: 'Play mode' })).toBeNull();
   });
 
   /** Atlas's image display, over a vault that holds the handout. */
@@ -227,9 +219,9 @@ describe('the player window bar', () => {
     render(<PlayerWindowBar view={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Table settings' }));
     const settings = context.settings as SettingsService;
-    const before = settings.getLocalPlayerViewSettings().showInitiative;
+    const before = settings.get('localPlayerView').showInitiative;
     fireEvent.click(screen.getByRole('switch', { name: 'Show initiative panel' }));
-    expect(settings.getLocalPlayerViewSettings().showInitiative).toBe(!before);
+    expect(settings.get('localPlayerView').showInitiative).toBe(!before);
 
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Close player window' }));

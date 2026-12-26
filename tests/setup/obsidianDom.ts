@@ -82,7 +82,10 @@ const helpers: Record<string, (this: HTMLElement, ...args: never[]) => unknown> 
   },
   addClass(this: HTMLElement, ...classes: string[]) {
     this.classList.add(...classes);
+  },  addClasses(this: HTMLElement, classes: string[]) {
+    this.classList.add(...classes);
   },
+
   removeClass(this: HTMLElement, ...classes: string[]) {
     this.classList.remove(...classes);
   },
@@ -210,4 +213,17 @@ if (typeof window !== 'undefined' && typeof window.ResizeObserver !== 'function'
 // Obsidian's Chromium has Element.checkVisibility; jsdom lays nothing out, so every element counts as visible.
 if (typeof Element !== 'undefined' && !('checkVisibility' in Element.prototype)) {
   Object.defineProperty(Element.prototype, 'checkVisibility', { value: () => true, configurable: true, writable: true });
+}
+
+// Obsidian's Chromium has constructed stylesheets that shadow roots adopt; jsdom has neither.
+if (typeof CSSStyleSheet !== 'undefined' && typeof CSSStyleSheet.prototype.replaceSync !== 'function') {
+  Object.defineProperty(CSSStyleSheet.prototype, 'replaceSync', { value: () => undefined, configurable: true, writable: true });
+}
+if (typeof ShadowRoot !== 'undefined' && !('adoptedStyleSheets' in ShadowRoot.prototype)) {
+  const adopted = new WeakMap<ShadowRoot, CSSStyleSheet[]>();
+  Object.defineProperty(ShadowRoot.prototype, 'adoptedStyleSheets', {
+    configurable: true,
+    get(this: ShadowRoot): CSSStyleSheet[] { return adopted.get(this) ?? []; },
+    set(this: ShadowRoot, sheets: CSSStyleSheet[]) { adopted.set(this, sheets); },
+  });
 }

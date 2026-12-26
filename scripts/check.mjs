@@ -31,12 +31,16 @@ const ESLINT = eslint('eslint.config.mjs', 'eslint.suppressions.json');
 const ESLINT_TESTS = eslint('scripts/eslint/testsConfig.mjs', 'eslint.tests.suppressions.json');
 const steps = [
   [TSC, '--noEmit'],
+  [TSC, '-p', 'tsconfig.i18n.json', '--noEmit'],
+  [TSC, '-p', 'tsconfig.tooling.json', '--noEmit'],
+  [TSC, '-p', 'tsconfig.srctests.json', '--noEmit'],
   ...lintRuns.map((files) => [...ESLINT, ...files]),
   ...lintRuns.map((files) => [...ESLINT_TESTS, ...files]),
   !process.argv.includes('--no-tests') && ['node_modules/vitest/vitest.mjs', 'run', '--project', 'unit', '--changed', base.commit],
   ['scripts/check-boundaries.mjs'],
   [TSC, '-p', 'tsconfig.shared.json'],
   ['scripts/check-file-sizes.mjs'],
+  ['scripts/check-case-clashes.mjs'],
   ['scripts/check-doc-refs.mjs'],
   ['scripts/check-guards.mjs', '--base', base.commit],
 ].filter(Boolean);

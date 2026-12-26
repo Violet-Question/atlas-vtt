@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AssetService, type SceneAsset } from '../../src/app/services/AssetService';
 import { FileReferenceService } from '../../src/app/services/FileReferenceService';
 import { createInMemoryApp, type InMemoryApp } from '../mocks/inMemoryVault';
 import { tabs } from '../../src/app/packages/components/asset-manager/types';
 import { SNAPSHOTS_FOLDER } from '../../src/app/snapshots/snapshotPaths';
 import { LOOT_HISTORY_FOLDER } from '../../src/app/loot/lootHistoryPaths';
+import { COPY_SETTLE_MS, libraryClock } from '../../src/app/services/library/libraryState';
 
 const camp = 'atlas-vtt/collections/Winter Camp';
 const keep = 'atlas-vtt/collections/Frozen Keep';
@@ -39,6 +40,7 @@ async function moveOutside(vault: InMemoryApp, from: string, to: string): Promis
 }
 
 beforeEach(() => { AssetService.resetInstance(); });
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('collection folders changed outside Atlas', () => {
   it('keeps a collection whose folder was renamed in the file manager', async () => {
@@ -107,12 +109,20 @@ describe('collection folders changed outside Atlas', () => {
     vault.folders.add(keep);
 
     await vault.service.reconcileWithVault();
+    // A copy waits until it has stood beside its original, then comes in whole: nothing of it is adopted meanwhile.
+    expect(await vault.service.getAssets('Frozen Keep')).toEqual([]);
+    vi.spyOn(libraryClock, 'now').mockReturnValue(Date.now() + COPY_SETTLE_MS);
+    await vault.service.reconcileWithVault();
 
     const [copy] = await vault.service.getAssets('Frozen Keep', 'scene');
-    expect(copy).toMatchObject({ name: 'Cave', filePath: `${keep}/scenes/${vault.sceneId}.json`, data: { mapPath: `${keep}/scenes/Cave.atlasmap` } });
     expect(copy!.id).not.toBe(vault.sceneId);
+    // Its JSON is named for the copy, as a copied token's record file is, and the file the copy came in goes.
+    expect(copy).toMatchObject({ name: 'Cave', tags: ['dark'], filePath: `${keep}/scenes/${copy!.id}.json`, data: { mapPath: `${keep}/scenes/Cave.atlasmap` } });
+    expect(vault.files.has(copy!.filePath!)).toBe(true);
+    expect(vault.files.has(`${keep}/scenes/${vault.sceneId}.json`)).toBe(false);
     expect(await vault.service.getAssetById(vault.sceneId)).toMatchObject({ collection: 'Winter Camp', data: { mapPath: `${camp}/scenes/Cave.atlasmap` } });
-    expect(await vault.service.getAssets('Frozen Keep', 'encounter')).toHaveLength(1);
+    expect((await vault.service.getAssets('Frozen Keep', 'encounter')).map((encounter) => encounter.name)).toEqual(['Ambush']);
+    expect((await vault.service.getAssets('Frozen Keep', 'token')).map((token) => token.name)).toEqual(['Goblin']);
   });
 });
 
@@ -268,6 +278,18 @@ describe('Atlas\' own folders at a collection\'s root', () => {
 });
 
 describe('recovered tokens', () => {
+  it('take in a token video in a collection\'s tokens folder as they take in an image, and follow it when it moves', async () => {
+    const vault = await setup();
+    await vault.app.vault.create(`${camp}/tokens/wisp_1790000000000_abcdef.webm`, 'WEBM');
+    await vault.service.reconcileWithVault();
+    const wisp = (await vault.service.getAssets('Winter Camp', 'token')).find((token) => token.name === 'Wisp');
+    expect(wisp).toMatchObject({ imagePath: `${camp}/tokens/wisp_1790000000000_abcdef.webm` });
+
+    await moveOutside(vault, `${camp}/tokens/wisp_1790000000000_abcdef.webm`, `${camp}/tokens/Spirits/wisp_1790000000000_abcdef.webm`);
+    await vault.service.reconcileWithVault();
+    expect(await vault.service.getAssetById(wisp!.id)).toMatchObject({ imagePath: `${camp}/tokens/Spirits/wisp_1790000000000_abcdef.webm` });
+  });
+
   it('keep a name the user gave them', async () => {
     const vault = await setup();
     await vault.app.vault.create(`${camp}/tokens/orc_1790000000000_abcdef.webp`, 'IMG');

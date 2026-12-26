@@ -11,7 +11,6 @@ import { AssetService } from '../../../../src/app/services/AssetService';
 import { SystemPresetService } from '../../../../src/app/services/SystemPresetService';
 import { TemplateLibrary } from '../../../../src/app/statblocks/library/TemplateLibrary';
 import type { CollectionSettings } from '../../../../src/app/types/collectionSettingsTypes';
-import { withStatblockEditor } from '../../../mocks/experimentalFeatures';
 import { createInMemoryApp } from '../../../mocks/inMemoryVault';
 import { memoryPresets } from '../../../mocks/memoryPresets';
 
@@ -36,13 +35,11 @@ interface Opened {
   onClose: ReturnType<typeof vi.fn>;
 }
 
-function open({ editor = true, onEditTemplate }: {
-  editor?: boolean;
+function open({ onEditTemplate }: {
   onEditTemplate?: (templateId: string, collectionId: string) => void;
 } = {}): Opened {
   const { app } = createInMemoryApp({ files: {}, folders: ['Bestiary', 'Bestiary/Hags'] });
   apps.push(app);
-  if (editor) withStatblockEditor(app);
   const settings = fresh();
   let written: Partial<CollectionSettings> | undefined;
   const assets = {
@@ -61,7 +58,6 @@ function open({ editor = true, onEditTemplate }: {
   return { saved: () => written, onClose };
 }
 
-const tabNames = (): string[] => Array.from(document.querySelectorAll('.atlas-collection-settings-tab')).map((tab) => tab.textContent ?? '');
 const openStatblocks = async (): Promise<void> => {
   fireEvent.click(screen.getByRole('button', { name: 'Statblocks' }));
   await waitFor(() => expect(screen.getAllByRole('textbox', { name: 'Role name' })).toHaveLength(2));
@@ -73,19 +69,6 @@ const save = async (): Promise<void> => {
 };
 
 describe('the collection settings\' Statblocks tab', () => {
-  it('is not offered while the statblock editor is switched off', () => {
-    open({ editor: false });
-    expect(screen.queryByRole('button', { name: 'Statblocks' })).toBeNull();
-    expect(tabNames()).toContain('Vision');
-  });
-
-  it('sits between Default widgets and Creature filters while the editor is switched on', () => {
-    open();
-    const tabs = tabNames();
-    expect(tabs.indexOf('Statblocks')).toBe(tabs.indexOf('Default widgets') + 1);
-    expect(tabs.indexOf('Creature filters')).toBe(tabs.indexOf('Statblocks') + 1);
-  });
-
   it('saves an edited name as the collection\'s own roles', async () => {
     const { saved } = open();
     await openStatblocks();

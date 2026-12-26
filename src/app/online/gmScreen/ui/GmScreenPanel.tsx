@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import { motion, useIsPresent, type Variants } from 'framer-motion';
 import { t } from '../../../i18n';
 import { Button } from '../../../packages/components/primitives/button';
-import { CloseButton } from '../../../packages/components/primitives/CloseButton';
 import { useAnchoredPopoverVariants } from '../../../packages/components/primitives/dialogMotion';
 import { HOLDS_SCREEN_KEYS } from '../../../react/components/dm-screen/screenKeys';
 import type { AccountApi } from '../../gm/account/AccountControl.ts';
@@ -10,6 +9,7 @@ import { mayStartSidekick } from '../../gm/account/accountView.ts';
 import { AccountSignIn } from '../../gm/account/AccountSignIn';
 import { signInActions, signInPrompt } from '../../gm/account/signInPrompt.ts';
 import { useAccountView } from '../../gm/account/useAccountView.ts';
+import { LINK_TAKEN_TEXT } from '../../gm/createdTable.ts';
 import type { GmScreenSession, GmScreenView } from '../GmScreenSession.ts';
 import { AllowPrompt } from './AllowPrompt';
 import { useDeviceFold, type DeviceFoldState } from './deviceFold.ts';
@@ -35,11 +35,23 @@ interface GmScreenPanelProps {
 /** A leaving panel takes no press: it goes as a press would find it gone. */
 const leaving = (variants: Variants): Variants => ({ ...variants, exit: { ...(variants.exit as object), pointerEvents: 'none' } });
 
-/** While it is off: what Sidekick is, the shared sign-in until the account may start Sidekick, then Start (and why it did not start or ended). */
+/**
+ * While it is off: what Sidekick is, the shared sign-in until the account may start Sidekick, then Start (and why it did not start or ended).
+ * A link the relay bound to another account never starts for this one, so New link stands in Start's place and starts on the new link;
+ * it appears under a pointer that pressed Start, so it waits a moment before it takes a press.
+ */
 function StoppedBody({ session, view, account }: Omit<GmScreenPanelProps, 'onClose'>): React.JSX.Element {
   const accountView = useAccountView(account);
   const prompt = mayStartSidekick(accountView) ? null : signInPrompt(accountView, { intro: null, unreachable: null });
   const actions = useMemo(() => signInActions(account), [account]);
+  const linkTaken = prompt === null && view.problem === LINK_TAKEN_TEXT;
+  const armed = useArmed(String(linkTaken), true);
+  const start = (): void => {
+    if (!linkTaken) return void session.start();
+    if (!armed) return;
+    session.newLink();
+    void session.start();
+  };
   return (
     <>
       <div className="atlas-gm-screen-hero">
@@ -49,8 +61,8 @@ function StoppedBody({ session, view, account }: Omit<GmScreenPanelProps, 'onClo
       {prompt !== null && <AccountSignIn prompt={prompt} actions={actions} />}
       {prompt === null && view.problem !== null && <p className="atlas-sign-in__status atlas-online-tone--amber" role="status">{view.problem}</p>}
       {(prompt === null || prompt.startWaits) && (
-        <Button type="button" className="atlas-gm-screen-start" disabled={prompt !== null || view.status === 'starting'} onClick={() => void session.start()}>
-          {view.status === 'starting' ? t('gmScreen.starting', { name: NAME }) : t('gmScreen.start', { name: NAME })}
+        <Button type="button" className="atlas-gm-screen-start" disabled={prompt !== null || view.status === 'starting'} aria-disabled={(linkTaken && !armed) || undefined} onClick={start}>
+          {view.status === 'starting' ? t('gmScreen.starting', { name: NAME }) : linkTaken ? t('gmScreen.newLink') : t('gmScreen.start', { name: NAME })}
         </Button>
       )}
     </>
@@ -70,7 +82,7 @@ function RunningBody({ session, view, fold, locked }: { session: GmScreenSession
       {view.link !== null && (
         <>
           <div className="atlas-gm-screen-code" data-status={view.status}>
-            <GmScreenQr link={view.link} />
+            <GmScreenQr key={view.link} link={view.link} />
             <p className="atlas-gm-screen-caption">{view.status === 'online' ? t('gmScreen.scan') : t('gmScreen.connecting')}</p>
           </div>
           <LinkCopy key={view.link} link={view.link} />
@@ -84,7 +96,8 @@ function RunningBody({ session, view, fold, locked }: { session: GmScreenSession
 
 /**
  * Sidekick's panel on the DM screen, a light popover under its control: a press outside or Escape closes
- * it before anything else hears of it. A device that asks to join comes first, whatever else it shows.
+ * it before anything else hears of it, so it has no cross, and no title either, since its control names it right
+ * above. A device that asks to join comes first, whatever else it shows.
  */
 export function GmScreenPanel({ session, view, account, onClose }: GmScreenPanelProps): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null);
@@ -93,20 +106,13 @@ export function GmScreenPanel({ session, view, account, onClose }: GmScreenPanel
   // this opening, however often they come and go (Stop and Start) meanwhile.
   const [openedForKnock] = useState(view.knock !== null);
   const settled = useArmed('opened', !openedForKnock);
-  const fold = useDeviceFold(view.devices);
+  const fold = useDeviceFold();
   const variants = leaving(useAnchoredPopoverVariants());
   useLightDismiss(root, useIsPresent(), () => escapes.undo(), onClose);
   const running = view.status === 'connecting' || view.status === 'online';
   return (
     <PanelEscape.Provider value={escapes}>
       <motion.div ref={root} className="atlas-gm-screen-panel" role="dialog" aria-label={NAME} {...HOLDS_SCREEN_KEYS} variants={variants} initial="hidden" animate="visible" exit="exit">
-        <header className="atlas-gm-screen-panel__header">
-          <h2 className="atlas-gm-screen-panel__title">
-            <SidekickIcon className="atlas-gm-screen-panel__icon" />
-            {NAME}
-          </h2>
-          <CloseButton onClick={() => onClose('close')} />
-        </header>
         <div className="atlas-gm-screen-panel__body">
           {view.knock !== null && <AllowPrompt knock={view.knock} waiting={view.waiting} allow={(id) => session.allow(id)} refuse={(id) => session.refuse(id)} />}
           {running ? <RunningBody session={session} view={view} fold={fold} locked={!settled} /> : <StoppedBody session={session} view={view} account={account} />}

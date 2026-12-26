@@ -18,6 +18,7 @@ import type { PaneEditController } from '../statblock-pane/paneEditContext';
 import { fieldPatches } from '../statblock-pane/valuePatches';
 import type { CardToken } from './useNoteTokens';
 import { isVaultImage } from '../../../utils/vaultImage';
+import { artSrc as shownArtSrc } from '../../../services/artStills';
 import { t } from '../../../i18n';
 
 /** The key Fantasy Statblocks reads the art from, which the link service writes. */
@@ -32,7 +33,7 @@ export function artSrc(pane: PaneEditController, field: TemplateField): string {
 export function isTheArt(app: App, token: CardToken, art: string): boolean {
   if (!art || !token.imagePath) return false;
   const file = app.vault.getAbstractFileByPath(token.imagePath);
-  return file instanceof TFile && app.vault.getResourcePath(file) === art;
+  return file instanceof TFile && shownArtSrc(app, file) === art;
 }
 
 /** The vault image the note's art names, which a token can be made from; null for none or a web address. */
@@ -81,10 +82,10 @@ export async function setArt(pane: PaneEditController, field: TemplateField, pat
  * The panel shows the link, so the service announces only a token it moved
  * from another statblock.
  */
-export async function linkToken(pane: PaneEditController, field: TemplateField, token: CardToken): Promise<boolean> {
+export async function linkToken(pane: PaneEditController, notePath: string, field: TemplateField, token: CardToken): Promise<boolean> {
   if (!token.imagePath) return false;
   const hadArt = artSrc(pane, field) !== '';
-  const linked = await TokenStatblockLinkService.getInstance(pane.app).linkTokenToStatblock(token.imagePath, pane.notePath, {
+  const linked = await TokenStatblockLinkService.getInstance(pane.app).linkTokenToStatblock(token.imagePath, notePath, {
     updateStatblockAvatar: true,
     notice: false,
   });
@@ -99,7 +100,7 @@ export async function unlinkToken(app: App, token: CardToken): Promise<boolean> 
 }
 
 /** Makes a token of the note's art in the pane's collection and links it, as "Create token from statblock image" does. */
-export async function makeToken(pane: PaneEditController, collectionId: string): Promise<boolean> {
-  const made = await TokenStatblockLinkService.getInstance(pane.app).createTokenFromStatblockImage(pane.notePath, collectionId);
+export async function makeToken(app: App, notePath: string, collectionId: string): Promise<boolean> {
+  const made = await TokenStatblockLinkService.getInstance(app).createTokenFromStatblockImage(notePath, collectionId);
   return made !== null;
 }

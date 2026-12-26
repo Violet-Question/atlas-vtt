@@ -22,6 +22,8 @@ export interface PictureInputs {
   claimOf(tokenId: string, token: TokenEntity): Claim;
   /** The artwork at a vault path as players are sent it, or null while it is unknown or cannot be sent. */
   art(path: string): AssetRef | null;
+  /** The video the art at a vault path is, as players are sent it; null for art that is no video and while it is unknown or cannot be sent. Without it none goes. */
+  video?(path: string): AssetRef | null;
   /** The random id players know a token by. */
   alias(tokenId: string): string;
   /** The map's resource and condition definitions, by which bars and condition badges are drawn. */
@@ -60,6 +62,8 @@ export const nameSent = (claim: Claim, nameplate: boolean): boolean => claim !==
 export const roundPlace = (value: number): number => Math.round(value * 100) / 100;
 
 const finiteOr = (value: number | undefined, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+/** A token's rotation as players are sent it: degrees in [0, 360), 0 for none. */
+export const sharedRotation = (rotation: number | undefined): number => ((finiteOr(rotation, 0) % 360) + 360) % 360;
 const onMap = (value: number): boolean => Number.isFinite(value) && Math.abs(value) <= MAX_COORDINATE;
 
 /**
@@ -81,6 +85,7 @@ export function sharedTokens(inputs: PictureInputs): SharedToken[] {
     const nameplate = nameplateShownToPlayers(token, inputs.mapShowsNameplates, inputs.showNames);
     const name = shown.name === null || !nameSent(claim, nameplate) ? null : shown.name.slice(0, MAX_NAME);
     const move = inputs.move?.(token);
+    const video = shown.imagePath === undefined ? null : inputs.video?.(shown.imagePath);
     shared.push({
       layer: finiteOr(token.layer, 0),
       token: {
@@ -89,8 +94,9 @@ export function sharedTokens(inputs: PictureInputs): SharedToken[] {
         y: roundPlace(token.y),
         size,
         cells,
-        rotation: ((finiteOr(token.rotation, 0) % 360) + 360) % 360,
+        rotation: sharedRotation(token.rotation),
         art: shown.imagePath === undefined ? null : inputs.art(shown.imagePath),
+        ...(video && { video }),
         name,
         ring: shown.showRing ? { colour: ringColour(shown.ringColor), size: getTokenRingOuterDiameter(size, stroke) } : null,
         claim,

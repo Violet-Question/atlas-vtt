@@ -51,7 +51,7 @@ export const settings = {
   "settings.updates.showAfterUpdatesDesc": "Apri le note di versione una volta dopo aver aggiornato Atlas. Puoi sempre consultarle qui.",
   "settings.updates.viewChangelog": "Mostra note di versione",
   "settings.maps.animate": "Anima le mappe",
-  "settings.maps.animateHint": "Riproduce le mappe video. Se disattivato, mostra il primo fotogramma.",
+  "settings.maps.animateHint": "Le mappe video, i token animati e il meteo si muovono. Se disattivato, tutto resta fermo.",
   "settings.maps.fogEdge": "Bordo della nebbia",
   "settings.maps.fogEdgeCrackled": "Frastagliato",
   "settings.maps.fogEdgeSoft": "Sfumato",
@@ -79,4 +79,5 @@ export const settings = {
   "settings.navigation.fingersPanHint": "La penna disegna, dipinge e misura. Un dito sposta la mappa e un tocco posiziona comunque ciò che posiziona lo strumento.",
   "settings.navigation.fingersTool": "Usa lo strumento",
   "settings.navigation.fingersToolHint": "Un dito disegna, dipinge e misura, come la penna. Due dita spostano e ingrandiscono.",
+  "settings.optionalTabs.heading": "Schede facoltative",
 } satisfies Translation;
