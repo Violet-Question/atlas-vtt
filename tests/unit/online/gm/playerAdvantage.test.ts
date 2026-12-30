@@ -69,6 +69,25 @@ describe('a player\'s roll with advantage', () => {
     expect(gm.errors).toEqual([]);
   });
 
+  it('adds and shares a Plot die for public and private player rolls', async () => {
+    const gm = await table(D20_ADVANTAGE);
+    gm.share.receive(ANA, { t: 'roll', scene: gm.scene, formula: '1d20', token: gm.hero, plot: 'plot' });
+    expect(gm.rolled[0]?.rolls).toContainEqual(expect.objectContaining({
+      die: 'dp', custom: 'plot', max: 6, actual: 4, outcome: 'neutral', modifier: 0,
+    }));
+    expect(last(gm.sent, 'roll')?.result).toMatchObject({
+      plot: 'plot',
+      rolls: expect.arrayContaining([expect.objectContaining({ die: 'dp', custom: 'plot', outcome: 'neutral' })]),
+    });
+
+    await gm.advance(1000);
+    gm.share.receive(ANA, { t: 'roll', scene: gm.scene, formula: '1d20', token: gm.hero, mode: 'gm', plot: 'plot' });
+    expect(gm.logged.at(-1)?.roll).toMatchObject({
+      plot: 'plot',
+      rolls: expect.arrayContaining([expect.objectContaining({ die: 'dp', custom: 'plot', max: 6 })]),
+    });
+  });
+
   it('is rolled plain where advantage would take the formula past the dice\'s limits', async () => {
     const gm = await table(D20_ADVANTAGE);
     gm.share.receive(ANA, { t: 'roll', scene: gm.scene, formula: '100d20', token: null, advantage: 'advantage' });
@@ -89,20 +108,20 @@ describe('the dice pages offer advantage by', () => {
   it('are the map\'s in the scene\'s rules, and read back as sent', async () => {
     const gm = await table(D20_ADVANTAGE);
     const rules = last(gm.sent, 'rules');
-    expect(rules?.dice).toEqual({ dice: [{ count: 1, sides: 20 }], sides: ['advantage'] });
+    expect(rules?.dice).toEqual({ dice: [{ count: 1, sides: 20 }], sides: ['advantage'], plotSides: ['plot'] });
     expect(parseGmMessage(JSON.parse(JSON.stringify(rules)))).toEqual(rules);
   });
 
   it('name a player\'s own token where its character rolls with a set of its own', async () => {
     const gm = await table({ dice: [{ count: 1, sides: 20 }], crit: 'natural' });
     expect(last(gm.sent, 'mine')).toEqual({ t: 'mine', scene: gm.scene, tokens: [gm.hero] });
-    expect(last(gm.sent, 'rules')?.dice).toEqual({ dice: [{ count: 1, sides: 20 }], sides: [] });
+    expect(last(gm.sent, 'rules')?.dice).toEqual({ dice: [{ count: 1, sides: 20 }], sides: [], plotSides: ['plot'] });
     Object.assign(gm.dice, { setFor: () => HOPE });
     // The character's template changed: Atlas's statblocks tell of it.
     gm.atlasChanged();
     await gm.settle();
     const mine = last(gm.sent, 'mine');
-    expect(mine?.dice).toEqual({ [gm.hero]: { dice: [{ count: 1, sides: 12 }, { count: 1, sides: 12 }], sides: ['advantage', 'disadvantage'] } });
+    expect(mine?.dice).toEqual({ [gm.hero]: { dice: [{ count: 1, sides: 12 }, { count: 1, sides: 12 }], sides: ['advantage', 'disadvantage'], plotSides: ['plot'] } });
     expect(parseGmMessage(JSON.parse(JSON.stringify(mine)))).toEqual(mine);
   });
 });

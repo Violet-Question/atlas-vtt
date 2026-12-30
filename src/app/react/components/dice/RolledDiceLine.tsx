@@ -2,6 +2,7 @@ import React from 'react';
 import { cn } from '../../../../utils/cn';
 import { explodes } from '../../../tools/diceExplosion';
 import type { RolledDie } from '../../../tools/diceFormula';
+import { plotDieText } from '../../../tools/diceLabels';
 import { keptModifiersText } from '../../../tools/namedModifiers';
 import type { DiceRollResult } from '../../../types/diceTypes';
 import { t } from '../../../i18n';
@@ -22,16 +23,7 @@ function chunksOf(rolls: readonly RolledDie[]): Chunk[] {
   const chunks: Chunk[] = [];
   rolls.forEach((roll, i) => {
     if (roll.custom === 'plot') {
-      const modifier = roll.modifier ?? roll.value;
-      const outcome = roll.outcome === 'complication'
-        ? t('diceRoll.plotComplication')
-        : roll.outcome === 'opportunity'
-          ? t('diceRoll.plotOpportunity')
-          : t('diceRoll.plotNoResult');
-      const text = modifier === 0
-        ? `0 (${outcome})`
-        : `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${outcome})`;
-      chunks.push({ text, dropped: false });
+      chunks.push({ text: plotDieText(roll), dropped: false });
       return;
     }
 
@@ -48,20 +40,17 @@ function chunksOf(rolls: readonly RolledDie[]): Chunk[] {
 }
 
 /**
- * Whether a roll's line lists its dice: it dropped some, or advantage changed
- * it. A formula that is no plain sum (`2d6kh1*2`) shows its formula instead,
- * since its dice and modifier do not add up to its total.
+ * Whether a roll's line lists its dice: Plot needs its face and outcome, and
+ * dropped dice or advantage changes which rolls contribute to the total.
  */
 export function listsDice(result: Pick<DiceRollResult, 'rolls' | 'advantage' | 'linear'>): boolean {
   if (result.linear === false) return false;
-  return result.advantage !== undefined || result.rolls.some((roll) => roll.dropped);
+  return result.advantage !== undefined || result.rolls.some((roll) => roll.dropped || roll.custom === 'plot');
 }
 
 /**
- * A roll that kept some of its dice, or that advantage changed, as its dice:
- * each by its name and number, the kept in bold and the dropped (or rolled
- * again) lighter and in brackets, as the 3D breakdown and the Details chips
- * write them, then the modifier: `17 · (4) + 5`.
+ * A roll's dice as a line: Plot shows its face, modifier, and outcome; the
+ * kept dice are bold and dropped dice lighter and in brackets, then modifiers.
  */
 export function RolledDiceLine({ result, className }: { result: Pick<DiceRollResult, 'rolls' | 'modifiers' | 'namedModifiers' | 'diceSet'>; className?: string }): React.ReactElement {
   const chunks = chunksOf(result.rolls);
@@ -93,6 +82,16 @@ export function AdvantageTag({ side, className }: { side: DiceRollResult['advant
   return (
     <span className={cn('atlas-roll-advantage', `atlas-roll-advantage--${side}`, className)}>
       {side === 'advantage' ? t('dice.advantage') : t('dice.disadvantage')}
+    </span>
+  );
+}
+
+/** "Opportunity", "Complication", "No Plot Result" beside a roll made with it. */
+export function PlotTag({ plotResult, className }: { plotResult: DiceRollResult['plotResult']; className?: string }): React.ReactElement | null {
+  if (!plotResult) return null;
+  return (
+    <span className={cn('atlas-roll-plot', `atlas-roll-plot--${plotResult}`, className)}>
+      {t('dice.plot')}{(plotResult === 'opportunity' || plotResult === 'complication') && ' · '}{plotResult === 'opportunity' && t('dice.opportunity')}{plotResult === 'complication' && t('dice.complication')}
     </span>
   );
 }

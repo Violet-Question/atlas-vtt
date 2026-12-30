@@ -41,7 +41,7 @@ function refused(raw: string, problem: string): CoercionResult {
 function coerceNumber(text: string, input: string): CoercionResult {
   // `+7 adv` is kept as written: a number rolled with the dice set's advantage or disadvantage rule
   const written = writtenSuffixes(text);
-  if (written.valid && (written.sideWord !== '' || written.plotWord !== '')) {
+  if (written.valid && (written.advantageWord !== '' || written.plotWord !== '')) {
     const number = written.formula.trim();
     const fits = number !== '' && writtenSuffixes(number).valid && coerceNumber(number, number).ok;
     return fits ? kept(text) : refused(input, `${quoted(text)} isn't a number.`);

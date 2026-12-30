@@ -63,6 +63,25 @@ describe('the GM\'s rolls', () => {
     expect(rollsSent(gm.sent)[1]?.result).not.toHaveProperty('namedModifiers');
   });
 
+  it('shares Plot die details and marks the roll as Plot-enabled', async () => {
+    const gm = await table(true);
+    const result: DiceRollResult = {
+      ...gmRoll('hero'),
+      formula: 'dp',
+      rolls: [{ die: 'dp', value: 2, max: 6, actual: 1, custom: 'plot', outcome: 'complication', modifier: 2 }],
+      modifiers: 0,
+      total: 2,
+      plotResult: 'complication',
+    };
+
+    gm.bus.emit('dice-rolled', result, origin('hero'));
+
+    expect(rollsSent(gm.sent)[0]?.result).toMatchObject({
+      plot: 'plot',
+      rolls: [{ die: 'dp', value: 2, max: 6, custom: 'plot', actual: 1, outcome: 'complication', modifier: 2 }],
+    });
+  });
+
   it('never name a hidden token, nor what it rolled, nor a token of another view', async () => {
     const gm = await table(true);
     gm.bus.emit('dice-rolled', gmRoll('spy'), origin('spy'));

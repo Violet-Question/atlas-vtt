@@ -1,17 +1,22 @@
 import type { AdvantageSide, SharedRollDice } from '../protocol/index.ts';
 import { rollingRules } from '../../gameSystems/diceSets';
 import { completeFormula } from '../../tools/completeFormula';
-import { ruledSides, withAdvantage } from '../../tools/diceAdvantage';
+import { ruledAdvantageSides, ruledPlotSides, withAdvantage } from '../../tools/diceAdvantage';
 import { writtenSuffixes } from '../../tools/writtenAdvantage';
 import type { DiceRules } from '../../types/diceRulesTypes';
-import type { RollingDice } from '../../types/diceSetTypes';
+import type { PlotSide, RollingDice } from '../../types/diceSetTypes';
 import type { TokenEntity } from '../../types';
 import type { DiceSource } from './atlasDice.ts';
+import { withPlot } from 'src/app/tools/customDice.ts';
 
 /** The dice a roll by `rules` is made with, as a page needs them to offer advantage (`SharedRollDice`). */
 export function sharedRollDice(rules: DiceRules | RollingDice): SharedRollDice {
   const rolling = rollingRules(rules);
-  return { dice: rolling.dice.map(({ count, sides }) => ({ count, sides })), sides: ruledSides(rolling) };
+  return {
+    dice: rolling.dice.map(({ count, sides }) => ({ count, sides })),
+    sides: ruledAdvantageSides(rolling),
+    plotSides: ruledPlotSides(rolling),
+  };
 }
 
 /** The map's dice, as a page offers advantage on a roll by them; null while the tab has no dice. */
@@ -34,7 +39,7 @@ export function tokenRollDice(dice: DiceSource | null, token: TokenEntity | unde
  * otherwise, and the roll is made plain, as a statblock's roll is where its menu offers no side. A side
  * the formula writes (`+4 adv`) is left to the dice tool, which cancels it with the side asked for.
  */
-export function playerSide(formula: string, rules: DiceRules | RollingDice, asked: AdvantageSide | undefined): AdvantageSide | undefined {
+export function playerAdvantageSide(formula: string, rules: DiceRules | RollingDice, asked: AdvantageSide | undefined): AdvantageSide | undefined {
   if (asked === undefined) return undefined;
   const suffixes = writtenSuffixes(formula);
   if (!suffixes.valid) return undefined;
@@ -42,4 +47,14 @@ export function playerSide(formula: string, rules: DiceRules | RollingDice, aske
   if (!complete.ok) return undefined;
   const helped = withAdvantage(complete.parsed, [], rollingRules(rules), asked);
   return helped !== null && !('ok' in helped) ? asked : undefined;
+}
+
+export function playerPlotSide(formula: string, rules: DiceRules | RollingDice, asked: PlotSide | undefined): PlotSide | undefined {
+  if (asked === undefined) return undefined;
+  const suffixes = writtenSuffixes(formula);
+  if (!suffixes.valid) return undefined;
+  const complete = completeFormula(suffixes.formula, rules);
+  if (!complete.ok) return undefined;
+  const helped = withPlot(complete.parsed);
+  return 'ok' in helped && helped.ok ? asked : undefined;
 }

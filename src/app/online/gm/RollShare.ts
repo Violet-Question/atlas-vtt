@@ -37,8 +37,12 @@ export function sharedRoll(result: DiceRollResult): SharedRoll {
   const { id, timestamp, formula, modifiers, total, crit, source } = result;
   return {
     id, timestamp, formula, modifiers, total,
-    rolls: result.rolls.map(({ die, value, max, min, negative, exploded, rerolled, dropped, success, failure, label, name, colour }) => ({
+    rolls: result.rolls.map(({ die, value, max, actual, custom, outcome, modifier, min, negative, exploded, rerolled, dropped, success, failure, label, name, colour }) => ({
       die, value, max,
+      ...(custom !== undefined && { custom }),
+      ...(actual !== undefined && { actual }),
+      ...(outcome !== undefined && { outcome }),
+      ...(modifier !== undefined && { modifier }),
       ...(min === -1 && { min }),
       ...(negative && { negative }), ...(exploded && { exploded }), ...(rerolled && { rerolled }), ...(dropped && { dropped }),
       ...(success && { success }), ...(failure && { failure }), ...(label !== undefined && { label }), ...(name !== undefined && { name }), ...(colour !== undefined && { colour }),
@@ -47,6 +51,7 @@ export function sharedRoll(result: DiceRollResult): SharedRoll {
     ...(result.linear === false && { linear: false as const }),
     ...(result.namedModifiers !== undefined && result.namedModifiers.length > 0 && { namedModifiers: result.namedModifiers.map(({ label, value }) => ({ label, value })) }),
     ...(result.advantage !== undefined && { advantage: result.advantage }),
+    ...(result.plotResult !== undefined && { plot: 'plot' }),
     ...(source !== undefined && { source: source.abilityName === undefined ? { type: source.type } : { type: source.type, abilityName: source.abilityName.slice(0, MAX_ABILITY_NAME) } }),
   };
 }

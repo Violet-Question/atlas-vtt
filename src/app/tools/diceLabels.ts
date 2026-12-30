@@ -33,32 +33,22 @@ function fateFace(value: number): string {
   return value < 0 ? '−' : '0';
 }
 
-function plotOutcome(die: ListedDie): string {
+function plotOutcome(die: Pick<RolledDie, 'outcome'>): string {
   if (die.outcome === 'complication') return t('diceRoll.plotComplication');
   if (die.outcome === 'opportunity') return t('diceRoll.plotOpportunity');
   return t('diceRoll.plotNoResult');
 }
 
-function plotModifier(die: ListedDie): number {
+function plotModifier(die: Pick<RolledDie, 'modifier' | 'value'>): number {
   return die.modifier ?? die.value;
 }
 
-function plotSumText(die: ListedDie): string {
+/** The Plot face, its numeric contribution, and its narrative result. */
+export function plotDieText(die: Pick<RolledDie, 'actual' | 'modifier' | 'value' | 'outcome'>): string {
+  const face = die.actual === undefined ? '?' : String(die.actual);
   const modifier = plotModifier(die);
-  if (modifier === 0) return `0 (${plotOutcome(die)})`;
-  return `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
-}
-
-function plotListText(die: ListedDie): string {
-  const modifier = plotModifier(die);
-  if (modifier === 0) return `0 (${plotOutcome(die)})`;
-  return `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
-}
-
-function plotSumJoinText(die: ListedDie): string {
-  const modifier = plotModifier(die);
-  if (modifier === 0) return `0 (${plotOutcome(die)})`;
-  return `${modifier > 0 ? '' : '−'}${Math.abs(modifier)} (${plotOutcome(die)})`;
+  const contribution = modifier === 0 ? '0' : `${modifier > 0 ? '+' : '−'}${Math.abs(modifier)}`;
+  return `${t('dice.plot')} ${face} → ${contribution} (${plotOutcome(die)})`;
 }
 
 /** `text` with the die's marks. */
@@ -83,7 +73,7 @@ export function diceSum(rolls: readonly ListedDie[]): string {
   return rolls
     .map((roll, i) => {
       if (roll.custom === 'plot') {
-        const value = marked(rolls, i, i === 0 ? plotSumText(roll) : plotSumJoinText(roll)) + labelAfter(rolls, i);
+        const value = marked(rolls, i, plotDieText(roll)) + labelAfter(rolls, i);
         if (replaces(rolls, i)) return value;
         if (i === 0) return value;
         return ` + ${value}`;
@@ -103,7 +93,7 @@ export function diceList(rolls: readonly ListedDie[]): string {
   return rolls
     .map((roll, i) => {
       if (roll.custom === 'plot') {
-        const value = marked(rolls, i, plotListText(roll)) + labelAfter(rolls, i);
+        const value = marked(rolls, i, plotDieText(roll)) + labelAfter(rolls, i);
         return i === 0 || replaces(rolls, i) ? value : `, ${value}`;
       }
       const value = marked(rolls, i, isFate(roll) ? fateFace(roll.value) : String(roll.value)) + labelAfter(rolls, i);
@@ -121,7 +111,7 @@ export function dieLabel(rolls: readonly RolledDie[], index: number): string {
   const roll = rolls[index]!;
   const label = roll.label === undefined ? '' : `[${roll.label}]`;
   if (roll.custom === 'plot') {
-    const value = marked(rolls, index, plotListText(roll));
+    const value = marked(rolls, index, plotDieText(roll));
     return `${roll.name ?? roll.die}${label}: ${value}`;
   }
   const value = marked(rolls, index, isFate(roll) ? fateFace(roll.value) : String(roll.value));
@@ -145,7 +135,7 @@ export function namedDiceLine(all: readonly NamedDie[], modifiers: ModifierParts
   const chunks: string[] = [];
   rolls.forEach((roll, i) => {
     if (roll.custom === 'plot') {
-      chunks.push(plotListText(roll));
+      chunks.push(plotDieText(roll));
       return;
     }
     const value = `${roll.value}${explodes(rolls, i) ? '!' : ''}`;

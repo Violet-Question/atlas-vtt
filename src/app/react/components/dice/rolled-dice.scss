@@ -42,6 +42,28 @@
   }
 }
 
+// "Plot" in small caps over the roll's line, in the accent; neutral muted.
+.atlas-roll-plot {
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: $font-weight-semibold;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-accent);
+
+  &--opportunity {
+    color: var(--color-blue);
+  }
+
+  &--neutral {
+    color: var(--text-muted);
+  }
+
+  &--complication {
+    color: var(--color-red);
+  }
+}
+
 // A result's close button (the 3D panel's and the card's) under a coarse pointer: a 44 px hit area drawn
 // by nothing, from the button's top right corner towards the surface's inside, so the surface's round,
 // clipped corner never cuts it. The button keeps the panels' close button's size.

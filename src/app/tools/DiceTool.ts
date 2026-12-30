@@ -2,11 +2,11 @@ import type { DiceRollResult } from '../types/diceTypes';
 import type { DiceRollOrigin } from '../types/diceRollOrigin';
 import { EventEmitter } from '../utils/typedEmitter';
 import type { DiceRules } from '../types/diceRulesTypes';
-import type { AdvantageSide, DiceSet, RolledWithSet, RollingDice } from '../types/diceSetTypes';
+import type { AdvantageSide, DiceSet, PlotSide, RolledWithSet, RollingDice } from '../types/diceSetTypes';
 import { rollingRules } from '../gameSystems/diceSets';
 import { completeFormula, type CompleteFormula } from './completeFormula';
 import { withAdvantage, type AdvantagedFormula } from './diceAdvantage';
-import { combinedSide, writtenSuffixes } from './writtenAdvantage';
+import { combinedAdvantageSide, writtenSuffixes } from './writtenAdvantage';
 import { getDiceCrit } from './diceCrit';
 import { rollFormula } from './diceFormula';
 import { dressSetDice } from './diceAppearance';
@@ -20,6 +20,8 @@ export interface RollOptions {
   set?: DiceSet | undefined;
   /** Rolls with advantage or disadvantage, as the set's rule for that side says. */
   advantage?: AdvantageSide | undefined;
+  /** Adds the Plot die to the roll. */
+  plot?: PlotSide | undefined;
   /** Gives an explicit matching pool the set’s names and colours; never changes its dice. */
   setAppearance?: boolean | undefined;
 }
@@ -64,7 +66,7 @@ export class DiceTool {
   /**
    * Rolls `formula` for `source`. `origin` says which token of which scene the roll was
    * made for; it goes out with the `dice-rolled` event and is kept nowhere. `options` may
-   * name a dice set instead of the collection's and a side of advantage.
+   * name a dice set instead of the collection's, ask for a side of advantage, or add Plot.
    */
   public rollDice(formula: string, source?: DiceRollResult['source'], origin?: DiceRollOrigin, options?: RollOptions): DiceRollResult | null {
     const result = this.parseAndRoll(formula, options);
@@ -89,7 +91,7 @@ export class DiceTool {
   /** Rolls the formula; one without dice (`+3`) is added to the dice of the set. */
   private parseAndRoll(formula: string, options: RollOptions | undefined): DiceRollResult | null {
     const { rules, shown } = rollingWith(this.getDiceRules(), options?.set);
-    return rollDiceFormula(formula, rules, this.inputs, shown, options?.advantage, options?.setAppearance);
+    return rollDiceFormula(formula, rules, this.inputs, shown, options?.advantage, options?.plot, options?.setAppearance);
   }
 
   /** The dice a roll of `set` (else the collection's) is made with, and their rules: what advantage can do. */
@@ -105,7 +107,7 @@ export class DiceTool {
   /** Whether a roll of `formula` would be refused, and why, without rolling anything: the tray's check as it is typed. */
   public checkRoll(formula: string, options?: RollOptions): FormulaError | null {
     const { rules } = rollingWith(this.getDiceRules(), options?.set);
-    const prepared = prepareDiceRoll(formula, rules, options?.advantage);
+    const prepared = prepareDiceRoll(formula, rules, options?.advantage, options?.plot);
     return 'code' in prepared ? prepared : null;
   }
 
@@ -159,41 +161,52 @@ interface PreparedRoll {
   explodeRules: RollingDice;
   helped: AdvantagedFormula | null;
   /** The side the roll is made with: the one the formula writes (`adv`) and the one asked for, which cancel. */
-  side: AdvantageSide | null;
-  plot: boolean;
+  advantageSide: AdvantageSide | null;
+  plotSide: PlotSide | null;
   plotWord: string;
 }
 
 /**
- * Checks `formula` (and what `advantage` makes of it) before any randomness: the roll it makes, or why it is
- * refused. A side the formula writes that changes nothing (no rule for it, none of the set's dice) is refused,
- * so a typed word never does nothing silently; one only asked for rolls the formula as it is, as a click does.
+ * Checks `formula` (and the requested advantage or Plot die) before any randomness: the roll it makes, or
+ * why it is refused. A side the formula writes that changes nothing (no rule for it, none of the set's dice)
+ * is refused, so a typed word never does nothing silently; one only asked for rolls the formula as it is, as a click does.
  */
-function prepareDiceRoll(formula: string, rules: DiceRules | RollingDice, advantage?: AdvantageSide): PreparedRoll | FormulaError {
+function prepareDiceRoll(formula: string, rules: DiceRules | RollingDice, advantage?: AdvantageSide, plot?: PlotSide): PreparedRoll | FormulaError {
   const rolling = rollingRules(rules);
   const suffixes = writtenSuffixes(formula);
   if (!suffixes.valid) return { ok: false, code: 'syntax' };
   const complete = completeFormula(suffixes.formula, rules);
   if (!complete.ok) return complete;
   const looks = complete.written ? [] : rolling.dice;
-  const side = combinedSide(suffixes.side, advantage);
-  const helped = side ? withAdvantage(complete.parsed, looks, rolling, side) : null;
+  const advantageSide = combinedAdvantageSide(suffixes.advantageSide, advantage);
+  const helped = advantageSide ? withAdvantage(complete.parsed, looks, rolling, advantageSide) : null;
 
   if (helped && 'ok' in helped) return helped;
-  if (suffixes.side && suffixes.side === side && !helped) return { ok: false, code: 'advantage' };
-
+  if (suffixes.advantageSide && suffixes.advantageSide === advantageSide && !helped) return { ok: false, code: 'advantage' };
   const base = helped && !('ok' in helped) ? helped.formula : complete.parsed;
-  const finalFormula = suffixes.plot ? withPlot(base) : base;
+
+  const addsPlot = suffixes.plotSide || plot === 'plot';
+  const finalFormula = addsPlot ? withPlot(base) : base;
 
   if ('ok' in finalFormula && !finalFormula.ok) return finalFormula;
 
-  const plotWord = suffixes.plot ? suffixes.plotWord : '';
-  return { complete, rolling, looks, parsed: finalFormula, explodeRules: helped?.explodeRules ?? rolling, helped, side, plot: suffixes.plot, plotWord };
+  const plotWord = suffixes.plotWord === '' && plot === 'plot' ? 'plot' : suffixes.plotWord;
+  return {
+    complete,
+    rolling,
+    looks,
+    parsed: finalFormula,
+    explodeRules: helped?.explodeRules ?? rolling,
+    helped,
+    advantageSide,
+    plotSide: addsPlot ? 'plot' : null,
+    plotWord,
+  };
 }
 
-/** Why the dice tool refuses to roll `formula` by `rules` with `advantage` asked for, or null where it rolls it. Pure. */
-export function diceRollProblem(formula: string, rules: DiceRules | RollingDice, advantage?: AdvantageSide): FormulaError | null {
-  const prepared = prepareDiceRoll(formula, rules, advantage);
+/** Why the dice tool refuses to roll `formula` by `rules` with the requested sides, or null where it rolls it. Pure. */
+export function diceRollProblem(formula: string, rules: DiceRules | RollingDice, advantage?: AdvantageSide, plot?: PlotSide): FormulaError | null {
+  const prepared = prepareDiceRoll(formula, rules, advantage, plot);
   return 'code' in prepared ? prepared : null;
 }
 
@@ -203,27 +216,28 @@ export function diceRollProblem(formula: string, rules: DiceRules | RollingDice,
  * the set's dice, which take their names and colours, and an empty one rolls
  * them alone. Dice written out roll as written. `advantage`, and a side the
  * formula writes (`1d20+5 adv`), rolls a roll of the set's dice as its rule for
- * that side says. A formula it refuses (advantage taking it past a limit too)
+ * that side says. Plot adds a custom die after advantage. A formula it refuses (advantage taking it past a limit too)
  * is reported to `inputs.onFormulaError` and rolls nothing (null). `shown`
  * names the set on the result, where it is not the collection's own.
  */
 export function rollDiceFormula(
-  formula: string, rules: DiceRules | RollingDice, inputs: DiceRollInputs, shown?: RolledWithSet, advantage?: AdvantageSide, setAppearance = false,
+  formula: string, rules: DiceRules | RollingDice, inputs: DiceRollInputs, shown?: RolledWithSet, advantage?: AdvantageSide, plot?: PlotSide, setAppearance = false,
 ): DiceRollResult | null {
-  const prepared = prepareDiceRoll(formula, rules, advantage);
+  const prepared = prepareDiceRoll(formula, rules, advantage, plot);
   if ('code' in prepared) {
     inputs.onFormulaError(prepared);
     return null;
   }
 
-  const { complete, rolling, looks, parsed, explodeRules, helped, side, plot, plotWord } = prepared;
-  const rollLooks = helped ? [...helped.looks, ...(plot ? [undefined] : [])] : [...looks, ...(plot ? [undefined] : [])];
+  const { complete, rolling, looks, parsed, explodeRules, helped, advantageSide, plotSide } = prepared;
+  const rollLooks = helped ? [...helped.looks, ...(plotSide ? [undefined] : [])] : [...looks, ...(plotSide ? [undefined] : [])];
   const { rolls, modifiers, named, total, linear, } = rollFormula(parsed, inputs.random, explodeRules, rollLooks);
+  const plotResult = rolls.find(roll => roll.custom === 'plot')?.outcome
 
   return {
     id: inputs.rollId(),
     timestamp: Date.now(),
-    formula: plotWord === '' ? complete.formula : `${complete.formula} ${plotWord}`,
+    formula: complete.formula,
     rolls: complete.written && setAppearance ? dressSetDice(rolls, rolling) : rolls,
     modifiers,
     ...(named.length > 0 && { namedModifiers: named }),
@@ -232,6 +246,7 @@ export function rollDiceFormula(
     crit: getDiceCrit(rolls, rolling),
     player: inputs.roller(),
     ...(shown && { diceSet: shown }),
-    ...(helped && side && { advantage: side }),
+    ...(helped && advantageSide && { advantage: advantageSide }),
+    ...(plotResult && {plotResult: plotResult})
   };
 }

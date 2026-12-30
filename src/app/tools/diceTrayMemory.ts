@@ -1,12 +1,15 @@
-import type { AdvantageSide } from '../types/diceSetTypes';
+import type { AdvantageSide, PlotSide } from '../types/diceSetTypes';
+
 
 export type TrayAdvantageChoice = AdvantageSide | 'normal';
+export type TrayPlotChoice = PlotSide | 'normal'
 
 /** A roll made from the dice tray: what it rolls and with which side of advantage. */
 export interface TrayRoll {
   /** As the tray wrote it (`1d20 + 5`, with a true minus sign). */
   formula: string;
   advantage: AdvantageSide | null;
+  plot: PlotSide | null
 }
 
 /**
@@ -16,9 +19,10 @@ export interface TrayRoll {
  */
 export interface DiceTrayMemory {
   formula: string;
-  side: TrayAdvantageChoice;
+  advantageSide: TrayAdvantageChoice;
+  plotSide: TrayPlotChoice;
 }
 
 export function emptyTrayMemory(): DiceTrayMemory {
-  return { formula: '', side: 'normal' };
+  return { formula: '', advantageSide: 'normal', plotSide: 'normal'};
 }

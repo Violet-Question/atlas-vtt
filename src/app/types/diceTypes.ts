@@ -1,6 +1,6 @@
 import type { DiceCrit } from '../tools/diceCrit';
 import type { NamedModifier, RolledDie } from '../tools/diceFormula';
-import type { AdvantageSide, RolledWithSet } from './diceSetTypes';
+import type { AdvantageSide, PlotResult, RolledWithSet } from './diceSetTypes';
 
 export interface DiceRollResult {
   id: string;
@@ -24,6 +24,8 @@ export interface DiceRollResult {
   diceSet?: RolledWithSet;
   /** The side of advantage the roll was made with, where the set's rule changed it; the dice it dropped are marked `dropped`. */
   advantage?: AdvantageSide;
+  /** If the roll was made with a Plot dice, where the set's rule changed it. Unset: Plot Dice is not added. */
+  plotResult?: PlotResult;
   player?: string;
   source?: {
     type: 'toolbar' | 'statblock';

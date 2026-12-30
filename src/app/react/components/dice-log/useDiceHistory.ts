@@ -25,7 +25,7 @@ export function useDiceHistory(
   history: DiceRollResult[];
   clearHistory: () => void;
   /** Rolls a logged roll again, with the side of advantage it was rolled with. */
-  repeatRoll: (formula: string, source?: DiceRollResult['source'], advantage?: DiceRollResult['advantage']) => void;
+  repeatRoll: (result: DiceRollResult) => void;
 } {
   const [history, setHistory] = useState<DiceRollResult[]>(() =>
     storeActions?.diceLog ?? [],
@@ -66,11 +66,17 @@ export function useDiceHistory(
     getDiceTool()?.clearHistory();
   }, [getDiceTool]);
 
-  const repeatRoll = useCallback((formula: string, source?: DiceRollResult['source'], advantage?: DiceRollResult['advantage']): void => {
+  const repeatRoll = useCallback((result: DiceRollResult): void => {
     const diceTool = getDiceTool();
     if (!diceTool) return;
-    if (advantage) diceTool.rollDice(formula, source, undefined, { advantage });
-    else diceTool.rollDice(formula, source);
+    if (result.advantage || result.plotResult) {
+      diceTool.rollDice(result.formula, result.source, undefined, {
+        ...(result.advantage && { advantage: result.advantage }),
+        ...(result.plotResult && { plot: 'plot' }),
+      });
+    } else {
+      diceTool.rollDice(result.formula, result.source);
+    }
   }, [getDiceTool]);
 
   return { history, clearHistory, repeatRoll };

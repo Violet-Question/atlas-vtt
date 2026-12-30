@@ -151,6 +151,24 @@ $log-width: 360px;
       var(--background-modifier-hover) 100%
     );
   }
+
+  &--plot-opportunity {
+    border-color: color-mix(in oklch, var(--color-blue) 40%, transparent);
+    background: linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--color-blue) 8%, transparent) 0%,
+      var(--background-modifier-hover) 100%
+    );
+  }
+
+  &--plot-complication {
+    border-color: color-mix(in oklch, var(--color-red) 40%, transparent);
+    background: linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--color-red) 8%, transparent) 0%,
+      var(--background-modifier-hover) 100%
+    );
+  }
 }
 
 @keyframes dice-entry-slide-in {
@@ -305,6 +323,11 @@ $log-width: 360px;
   &--failure {
     box-shadow: inset 0 0 0 1px var(--color-red);
     color: var(--color-red);
+  }
+
+  &--plot {
+    box-shadow: inset 0 0 0 1px var(--color-blue);
+    color: var(--color-blue);
   }
 
   // Counted for nothing: dropped by keep or drop, or rolled again.

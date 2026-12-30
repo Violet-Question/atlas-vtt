@@ -22,6 +22,12 @@ describe('player rolls', () => {
     expect(parsePlayerMessage({ t: 'roll', scene: 's1', formula: '1d20', token: null, mode: 'public' })).toEqual({ t: 'roll', scene: 's1', formula: '1d20', token: null });
   });
 
+  it('carries a Plot choice and leaves out one it does not know', () => {
+    const roll = { t: 'roll', scene: 's1', formula: '1d20', token: null };
+    expect(parsePlayerMessage({ ...roll, plot: 'plot' })).toEqual({ ...roll, plot: 'plot' });
+    for (const plot of ['heroic', true, null]) expect(parsePlayerMessage({ ...roll, plot }), String(plot)).toEqual(roll);
+  });
+
   it('refuse long formulas, odd tokens and a missing scene', () => {
     for (const body of [
       { t: 'roll', scene: 's1', formula: `1d6${'+1'.repeat(50)}`, token: null },
@@ -83,6 +89,38 @@ describe('shared dice of the full notation', () => {
     expect(parseSharedRoll(roll(rolls, { linear: false }))).toEqual(roll(rolls, { linear: false }));
   });
 
+  it('carries Plot faces with their validated outcome and numeric modifier', () => {
+    const faces = [
+      { actual: 1, outcome: 'complication', modifier: 2 },
+      { actual: 2, outcome: 'complication', modifier: 4 },
+      { actual: 3, outcome: 'neutral', modifier: 0 },
+      { actual: 4, outcome: 'neutral', modifier: 0 },
+      { actual: 5, outcome: 'opportunity', modifier: 0 },
+      { actual: 6, outcome: 'opportunity', modifier: 0 },
+    ] as const;
+
+    for (const face of faces) {
+      const die = { die: 'dp', value: face.modifier, max: 6, custom: 'plot', ...face };
+      expect(parseSharedRoll(roll([die]))?.rolls).toEqual([die]);
+    }
+  });
+
+  it('refuses Plot dice with inconsistent faces, modifiers or unsupported notation', () => {
+    const valid = { die: 'dp', value: 2, max: 6, custom: 'plot', actual: 1, outcome: 'complication', modifier: 2 };
+    for (const die of [
+      { ...valid, max: 5 },
+      { ...valid, custom: 'other' },
+      { ...valid, outcome: 'neutral' },
+      { ...valid, value: 4 },
+      { ...valid, modifier: 4 },
+      { ...valid, actual: 0 },
+      { ...valid, actual: 7 },
+      { ...valid, exploded: true },
+      { ...valid, label: 'fire' },
+      { die: 'd6', value: 2, max: 6, custom: 'plot', actual: 1, outcome: 'complication', modifier: 2 },
+    ]) expect(parseSharedRoll(roll([die])), JSON.stringify(die)).toBeNull();
+  });
+
   it('refuse a Fate die off its faces, a die below 1, an odd label or flag', () => {
     for (const die of [
       { die: 'dF', value: 2, max: 1, min: -1 },
@@ -136,12 +174,30 @@ describe('advantage', () => {
     for (const advantage of ['heroic', true, null]) expect(parseSharedRoll({ ...ROLL, advantage }), String(advantage)).toEqual(ROLL);
   });
 
+  it('preserves the Plot marker on a shared roll and leaves out unknown sides', () => {
+    const die = { die: 'dp', value: 2, max: 6, custom: 'plot', actual: 1, outcome: 'complication', modifier: 2 };
+    const withoutMarker = { ...ROLL, rolls: [die] };
+    const rolled = { ...withoutMarker, plot: 'plot' };
+    expect(parseSharedRoll(rolled)).toEqual(rolled);
+    for (const plot of ['heroic', true, null]) expect(parseSharedRoll({ ...withoutMarker, plot }), String(plot)).toEqual(withoutMarker);
+  });
+
   it('is offered by the dice the rules and a player\'s tokens name; malformed dice are left out, the message kept', () => {
     const rules = { t: 'rules', scene: 's1', grid: { type: 'square', size: 70, offsetX: 0, offsetY: 0 }, snap: true, accent: null,
       measurement: { mode: 'metric', unitType: 'feet', unitDistance: 5, ruleDistance: 5, diagonalRule: 'equidistant', rangeBands: [], coneAngle: 53 } };
     expect(parseGmMessage({ ...rules, dice: d20 })).toEqual({ ...rules, dice: d20 });
+    const withPlot = { ...d20, plotSides: ['plot'] };
+    expect(parseGmMessage({ ...rules, dice: withPlot })).toEqual({ ...rules, dice: withPlot });
+    expect(parseGmMessage({ ...rules, dice: { ...withPlot, plotSides: ['unknown'] } }))
+      .toEqual({ ...rules, dice: { ...d20, plotSides: [] } });
     expect(parseGmMessage({ ...rules, dice: { ...d20, sides: ['heroic', 'advantage'] } })).toEqual({ ...rules, dice: { ...d20, sides: ['advantage'] } });
-    for (const dice of [{ dice: [{ count: 0, sides: 20 }], sides: [] }, { dice: [{ count: 1, sides: 1001 }], sides: [] }, { dice: [], sides: 'advantage' }, 'd20']) {
+    for (const dice of [
+      { dice: [{ count: 0, sides: 20 }], sides: [] },
+      { dice: [{ count: 1, sides: 1001 }], sides: [] },
+      { dice: [], sides: 'advantage' },
+      { ...d20, plotSides: 'plot' },
+      'd20',
+    ]) {
       expect(parseGmMessage({ ...rules, dice }), JSON.stringify(dice)).toEqual(rules);
     }
     const mine = { t: 'mine', scene: 's1', tokens: [ALIAS] };

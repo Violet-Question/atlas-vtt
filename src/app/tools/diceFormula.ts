@@ -12,7 +12,7 @@
 
 import { parseRollGroups } from '../gameSystems/diceSets';
 import type { DiceRules, ExplodeRule } from '../types/diceRulesTypes';
-import type { DiceSetDie, RollingDice } from '../types/diceSetTypes';
+import type { DiceSetDie, PlotResult, RollingDice } from '../types/diceSetTypes';
 import { MAX_EXPLOSIONS, type Explosion } from './diceExplosion';
 import { evaluateFormula } from './evaluateFormula';
 import type { ConstantTerm, DiceTerm, FormulaTerm, ParsedFormula } from './formulaTypes';
@@ -28,7 +28,7 @@ export interface RolledDie {
   /** The custom die's identifier. */
   custom?: 'plot';
   /** The narrative interpretation of a custom face. */
-  outcome?: 'complication' | 'neutral' | 'opportunity';
+  outcome?: PlotResult;
   /** The numeric modifier contributed by a custom face. */
   modifier?: number;
   /** The lowest face where it is not 1: −1 on a Fate die. */

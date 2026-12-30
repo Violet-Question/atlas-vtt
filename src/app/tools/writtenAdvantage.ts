@@ -18,7 +18,7 @@ export interface WrittenSide {
   /** The formula without the word. */
   formula: string;
   /** The side the word asks for; null where none is written. */
-  side: AdvantageSide | null;
+  advantageSide: AdvantageSide | null;
   /** The word as it is written (`adv`, `Dis`); empty where none is. */
   word: string;
 }
@@ -31,9 +31,9 @@ export interface WrittenPlot {
 
 export interface WrittenSuffixes {
   readonly formula: string;
-  readonly side: AdvantageSide | null;
-  readonly plot: boolean;
-  readonly sideWord: string;
+  readonly advantageSide: AdvantageSide | null;
+  readonly plotSide: boolean;
+  readonly advantageWord: string;
   readonly plotWord: string;
   readonly valid: boolean;
 }
@@ -41,9 +41,9 @@ export interface WrittenSuffixes {
 /** `formula` split into the formula it rolls and the side its last word asks for. */
 export function writtenSide(formula: string): WrittenSide {
   const word = WRITTEN_SIDE.exec(formula);
-  if (!word) return { formula, side: null, word: '' };
+  if (!word) return { formula, advantageSide: null, word: '' };
   const written = word[1]!;
-  return { formula: formula.slice(0, word.index), side: SIDE_WORDS[written.toLowerCase()] ?? null, word: written };
+  return { formula: formula.slice(0, word.index), advantageSide: SIDE_WORDS[written.toLowerCase()] ?? null, word: written };
 }
 
 export function writtenPlot(formula: string): WrittenPlot {
@@ -56,9 +56,9 @@ export function writtenPlot(formula: string): WrittenPlot {
 /** Splits final advantage/disadvantage and Plot suffixes in either order. */
 export function writtenSuffixes(formula: string): WrittenSuffixes {
   let remaining = formula;
-  let side: AdvantageSide | null = null;
-  let plot = false;
-  let sideWord = '';
+  let advantageSide: AdvantageSide | null = null;
+  let plotSide = false;
+  let advantageWord = '';
   let plotWord = '';
   let valid = true;
 
@@ -68,19 +68,19 @@ export function writtenSuffixes(formula: string): WrittenSuffixes {
 
     const written = word[1]!.toLowerCase();
     if (written === 'plot') {
-      if (plot) valid = false;
-      plot = true;
+      if (plotSide) valid = false;
+      plotSide = true;
       plotWord = word[1]!;
     } else {
-      if (side !== null) valid = false;
-      side = SIDE_WORDS[written] ?? null;
-      sideWord = word[1]!;
+      if (advantageSide !== null) valid = false;
+      advantageSide = SIDE_WORDS[written] ?? null;
+      advantageWord = word[1]!;
     }
     remaining = remaining.slice(0, word.index).trimEnd();
   }
 
-  if (!valid) return { formula, side: null, plot: false, sideWord: '', plotWord: '', valid: false };
-  return { formula: remaining, side, plot, sideWord, plotWord, valid: true };
+  if (!valid) return { formula, advantageSide: null, plotSide: false, advantageWord: '', plotWord: '', valid: false };
+  return { formula: remaining, advantageSide, plotSide, advantageWord, plotWord, valid: true };
 }
 
 /** `text` changed by `change` before a side written last (`2d20 + 3 adv`), which stays last. */
@@ -89,7 +89,7 @@ export function changedBeforeSide(text: string, change: (formula: string) => str
   if (!suffixes.valid) return change(text);
   const changed = change(suffixes.formula).trimEnd();
   const suffix = [
-    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.advantageWord === '' ? [] : [suffixes.advantageWord]),
     ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
   ].join(' ');
   if (changed === '') return suffix;
@@ -97,8 +97,8 @@ export function changedBeforeSide(text: string, change: (formula: string) => str
 }
 
 /** The side a roll is made with when the formula writes one and a click or the tray asks for one: opposite sides cancel. */
-export function combinedSide(written: AdvantageSide | null, asked: AdvantageSide | null | undefined): AdvantageSide | null {
-  if (!written) return asked ?? null;
-  if (!asked) return written;
-  return written === asked ? written : null;
+export function combinedAdvantageSide(writtenAdvantageSide: AdvantageSide | null, askedAdvantageSide: AdvantageSide | null | undefined): AdvantageSide | null {
+  if (!writtenAdvantageSide) return askedAdvantageSide ?? null;
+  if (!askedAdvantageSide) return writtenAdvantageSide;
+  return writtenAdvantageSide === askedAdvantageSide ? writtenAdvantageSide : null;
 }

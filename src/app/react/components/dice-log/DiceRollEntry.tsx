@@ -6,7 +6,7 @@ import { TokenPortrait } from '../../../packages/components/shared/TokenPortrait
 import { useDiceAvatar } from '../dice/useDiceAvatar';
 import { LabelTooltip } from '../../../packages/components/primitives/tooltip';
 import { dieLabel, dieStates, droppedAny, rollLine } from '../../../tools/diceLabels';
-import { AdvantageTag, listsDice, RolledDiceLine } from '../dice/RolledDiceLine';
+import { AdvantageTag, listsDice, PlotTag, RolledDiceLine } from '../dice/RolledDiceLine';
 import { t } from '../../../i18n';
 import { useRollLanded } from '../../../dice3d/rollsInFlight';
 import { withoutConstantLabels } from '../../../tools/namedModifiers';
@@ -44,6 +44,8 @@ export function DiceRollEntry({ result, isNew, onRepeat }: DiceRollEntryProps): 
   const dropping = droppedAny(result.rolls);
   const isCritSuccess = landed && result.crit === 'high';
   const isCritFail = landed && result.crit === 'low';
+  const isOpportunity = landed && result.plotResult === 'opportunity'
+  const isComplication = landed && result.plotResult === 'complication'
 
   const source = result.source;
   const sourceTokenName = source?.tokenName ?? t('dice.unknown');
@@ -60,6 +62,8 @@ export function DiceRollEntry({ result, isNew, onRepeat }: DiceRollEntryProps): 
         isNew && 'dice-log-entry--new',
         isCritSuccess && 'dice-log-entry--crit-success',
         isCritFail && 'dice-log-entry--crit-fail',
+        isOpportunity && 'dice-log-entry--plot-opportunity',
+        isComplication && 'dice-log-entry--plot-complication',
       )}
       onClick={() => { if (landed) setIsExpanded(prev => !prev); }}
     >
@@ -90,6 +94,7 @@ export function DiceRollEntry({ result, isNew, onRepeat }: DiceRollEntryProps): 
         )}
         {name && <span className="dice-log-entry__ability-name">{name}</span>}
         <AdvantageTag side={result.advantage} />
+        <PlotTag plotResult={result.plotResult}/>
 
         {/* Summary: formula = total */}
         <div className="dice-log-entry__summary">

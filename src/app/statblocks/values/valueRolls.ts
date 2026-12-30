@@ -24,7 +24,7 @@ export function bonusOf(text: string): string | null {
   const value = Number(match[2]);
   const bonus = match[1] !== '' && match[1] !== '+' && value !== 0 ? `-${value}` : `+${value}`;
   const suffix = [
-    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.advantageWord === '' ? [] : [suffixes.advantageWord]),
     ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
   ].join(' ');
   return suffix === '' ? bonus : `${bonus} ${suffix}`;

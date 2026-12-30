@@ -135,7 +135,7 @@ export function numberValue(value: unknown): unknown {
   if (!suffixes.valid) return value;
   const formula = suffixes.formula;
   const suffix = [
-    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.advantageWord === '' ? [] : [suffixes.advantageWord]),
     ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
   ].join(' ');
   if (!NUMBER_SUM.test(formula.trim())) return value;

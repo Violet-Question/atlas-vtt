@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { DiceTool } from '../../../tools/DiceTool';
 import type { DicePreset } from '../../../types/dicePresetTypes';
-import type { AdvantageSide, DiceSet } from '../../../types/diceSetTypes';
+import type { AdvantageSide, DiceSet, PlotSide } from '../../../types/diceSetTypes';
 import { useDiceSets } from '../../hooks/useDiceSets';
 import { useAtlasUI } from '../../root/AtlasUIContext';
 import { withPresetReplaced, type DiceShelf, type ShelfChange } from './diceShelf';
@@ -15,7 +15,7 @@ export interface SavedRolls {
   /** The Dice Lab's sets, which can be kept as saved rolls. */
   sets: readonly DiceSet[];
   /** Rolls a saved roll: a formula as written, designed dice as their own set (its names, colours and rules). */
-  roll: (preset: DicePreset, side?: AdvantageSide | null) => void;
+  roll: (preset: DicePreset, advantageSide?: AdvantageSide | null, plotSide?: PlotSide | null) => void;
   /** The saved roll whose editor is open, or null. */
   editing: DicePreset | null;
   setEditing: (id: string | null) => void;
@@ -30,7 +30,7 @@ export function useSavedRolls(diceTool: DiceTool): SavedRolls {
   const { sets } = useDiceSets(app);
   const [editingId, setEditing] = useState<string | null>(null);
 
-  const roll = (preset: DicePreset, side: AdvantageSide | null = null): void => rollSavedRoll(diceTool, preset, side);
+  const roll = (preset: DicePreset, advantageSide: AdvantageSide | null = null, plotSide: PlotSide | null = null): void => rollSavedRoll(diceTool, preset, advantageSide, plotSide);
 
   return {
     shelf,

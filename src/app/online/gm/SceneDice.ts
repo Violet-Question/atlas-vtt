@@ -1,4 +1,4 @@
-import type { AdvantageSide, DiceSet } from '../../types/diceSetTypes';
+import type { AdvantageSide, DiceSet, PlotSide } from '../../types/diceSetTypes';
 import type { PlayerRoll, SharedRoll } from '../protocol/index.ts';
 import type { DiceSource } from './atlasDice.ts';
 import type { SceneStore } from './atlasView.ts';
@@ -62,7 +62,7 @@ export class SceneDice {
       }),
       dice: () => ports.tab().dice(),
       rollAs: (who, run, notes) => this.share.rollAs(who, run, notes),
-      quietRoll: (formula, set, setAppearance, advantage) => this.quietRoll(formula, set, setAppearance, advantage),
+      quietRoll: (formula, set, setAppearance, advantage, plot) => this.quietRoll(formula, set, setAppearance, advantage, plot),
       request: (from, answer) => ports.rollRequest?.(from, answer) ?? null,
       pinnedRoll: (id) => pinnedDesignedRoll(sceneDiceShelf(ports.tab().mapLayers(), store), id),
       logged: (roll) => ports.logRoll?.(roll),
@@ -103,9 +103,9 @@ export class SceneDice {
   }
 
   /** A formula rolled by the shared map's rules without a throw; null where it does not roll or the tab has no dice now. */
-  quietRoll(formula: string, set?: DiceSet, setAppearance?: true, advantage?: AdvantageSide): SharedRoll | null {
+  quietRoll(formula: string, set?: DiceSet, setAppearance?: true, advantage?: AdvantageSide, plot?: PlotSide): SharedRoll | null {
     const dice = this.ports.tab().dice();
-    return dice === null ? null : quietRoll(formula, set ?? dice.rules(), this.ports.randomId(), Date.now(), undefined, setAppearance, advantage);
+    return dice === null ? null : quietRoll(formula, set ?? dice.rules(), this.ports.randomId(), Date.now(), undefined, setAppearance, advantage, plot);
   }
 
   /**

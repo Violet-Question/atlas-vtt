@@ -17,7 +17,7 @@ export function collectionRolls(app: App, collectionId: () => string | null): Co
   return {
     roll: (formula, source, options) => {
       const { rules, shown } = rollingWith(collection(), options?.set);
-      const result = rollDiceFormula(formula, rules, offlineDiceInputs(), shown, options?.advantage);
+      const result = rollDiceFormula(formula, rules, offlineDiceInputs(), shown, options?.advantage, options?.plot);
       return result && { ...result, source };
     },
     rollingDice: (set) => rollingRules(rollingWith(collection(), set).rules),

@@ -3,8 +3,8 @@
  * it is typed, by the same rules a roll is checked by, before anything rolls.
  */
 import { FORMULA_LIMITS, parseFormula, type FormulaError, type FormulaErrorCode } from '../../../tools/parseFormula';
-import type { AdvantageSide } from '../../../types/diceSetTypes';
-import type { TrayAdvantageChoice } from '../../../tools/diceTrayMemory';
+import type { AdvantageSide, PlotSide } from '../../../types/diceSetTypes';
+import type { TrayAdvantageChoice, TrayPlotChoice } from '../../../tools/diceTrayMemory';
 import { writtenSuffixes } from '../../../tools/writtenAdvantage';
 import { MAX_DICE, MAX_PER_DIE, trayDiceCount, type TrayPool } from './diceTrayPool';
 import { modifierOf, parseableFormula } from './diceTrayText';
@@ -20,16 +20,21 @@ export interface TrayAdvantage {
   dice: string;
 }
 
+export interface TrayPlot {
+  sides: readonly PlotSide[];
+  applies: (formula: string) => boolean;
+}
+
 /** Whether a roll of `formula` would be refused, and why: the dice tool's own check (`DiceTool.checkRoll`). */
-export type TrayCheck = (formula: string, advantage: AdvantageSide | null) => FormulaError | null;
+export type TrayCheck = (formula: string, advantage: AdvantageSide | null, plot: PlotSide | null) => FormulaError | null;
 
 export type TrayStatus =
   | { kind: 'empty' }
   /** A modifier and no dice: nothing to roll yet. */
   | { kind: 'no-dice'; modifier: number }
   /** Refused as written, or (`byAdvantage`) once advantage changes it. */
-  | { kind: 'invalid'; formula: string; code: FormulaErrorCode; byAdvantage: boolean }
-  | { kind: 'ready'; formula: string; advantage: AdvantageSide | null };
+  | { kind: 'invalid'; formula: string; code: FormulaErrorCode; byAdvantage: boolean, byPlot: boolean }
+  | { kind: 'ready'; formula: string; advantage: AdvantageSide | null, plot: PlotSide | null };
 
 /** Whether advantage stands moot: the formula holds dice, and none it changes. */
 export function advantageMoot(text: string, advantage: TrayAdvantage | undefined): boolean {
@@ -42,35 +47,65 @@ export function advantageMoot(text: string, advantage: TrayAdvantage | undefined
   return parsed?.ok === true && parsed.terms.some((term) => term.kind === 'dice') && !advantage.applies(formula);
 }
 
+export function plotMoot(text: string, plot: TrayPlot | undefined): boolean {
+  if (!plot) return false;
+  const formula = parseableFormula(text);
+  const suffixes = writtenSuffixes(formula);
+  if (!suffixes.valid) return false;
+  const parsed = parseFormula(suffixes.formula);
+  return parsed.ok
+    && parsed.terms.some((term) => term.kind === 'dice')
+    && !plot.applies(formula);
+}
+
 /** The side a roll of `text` is made with: the one chosen, where advantage changes it. */
 export function rollSide(text: string, choice: TrayAdvantageChoice, advantage: TrayAdvantage | undefined): AdvantageSide | null {
   return advantage && choice !== 'normal' && advantage.applies(parseableFormula(text)) ? choice : null;
 }
 
-export function trayStatus(text: string, choice: TrayAdvantageChoice, advantage: TrayAdvantage | undefined, check: TrayCheck): TrayStatus {
+export function rollPlot(text: string, choice: TrayPlotChoice, plot: TrayPlot | undefined): PlotSide | null {
+  return plot && choice === 'plot' && plot.applies(parseableFormula(text)) ? choice : null;
+}
+
+export function trayStatus(text: string, advantageChoice: TrayAdvantageChoice, advantage: TrayAdvantage | undefined, plotChoice: TrayPlotChoice, plot: TrayPlot | undefined, check: TrayCheck): TrayStatus {
   const formula = parseableFormula(text);
   if (formula === '') return { kind: 'empty' };
   // A side written last (`1d20+5 adv`) is the dice tool's to read: the formula before it must parse.
   // The word alone (`adv`) rolls the set's dice, as an empty formula does.
   const written = writtenSuffixes(formula);
-  if (!written.valid) return { kind: 'invalid', formula, code: 'syntax', byAdvantage: false };
+  if (!written.valid) return { kind: 'invalid', formula, code: 'syntax', byAdvantage: false, byPlot: false };
   const parsed = written.formula === '' ? null : parseFormula(written.formula);
-  if (parsed && !parsed.ok) return { kind: 'invalid', formula, code: parsed.code, byAdvantage: false };
-  if (!written.side && !parsed?.terms.some((term) => term.kind === 'dice')) return { kind: 'no-dice', modifier: modifierOf(text) };
-  const plain = check(formula, null);
-  if (plain) return { kind: 'invalid', formula, code: plain.code, byAdvantage: false };
-  const side = rollSide(text, choice, advantage);
-  const helped = side ? check(formula, side) : null;
-  if (helped) return { kind: 'invalid', formula, code: helped.code, byAdvantage: true };
-  return { kind: 'ready', formula, advantage: side };
+  if (parsed && !parsed.ok) return { kind: 'invalid', formula, code: parsed.code, byAdvantage: false, byPlot: false };
+  if (!written.advantageSide && !parsed?.terms.some((term) => term.kind === 'dice')) return { kind: 'no-dice', modifier: modifierOf(text) };
+  const plain = check(formula, null, null);
+  if (plain) return { kind: 'invalid', formula, code: plain.code, byAdvantage: false, byPlot: false };
+  const advantageSide = rollSide(text, advantageChoice, advantage);
+  const plotSide = rollPlot(text, plotChoice, plot);
+  const changed = check(formula, advantageSide, plotSide);
+  if (changed) {
+    return {
+      kind: 'invalid',
+      formula,
+      code: changed.code,
+      byAdvantage: advantageSide !== null,
+      byPlot: plotSide !== null,
+    };
+  }
+  return { kind: 'ready', formula, advantage: advantageSide, plot: plotSide };
 }
 
-const SIDE_LABEL: Record<AdvantageSide, () => string> = {
+const ADVANTAGE_SIDE_LABEL: Record<AdvantageSide, () => string> = {
   advantage: () => t('dice.advantage'),
   disadvantage: () => t('dice.disadvantage'),
 };
 
-export const sideLabel = (side: AdvantageSide): string => SIDE_LABEL[side]();
+const PLOT_SIDE_LABEL: Record<PlotSide, () => string> = {
+  plot: () => t('dice.plot'),
+};
+
+export const advantageSideLabel = (side: AdvantageSide): string => ADVANTAGE_SIDE_LABEL[side]();
+export const plotSideLabel = (side: PlotSide): string => PLOT_SIDE_LABEL[side]();
+
 
 // What a formula is cut into to find the part that is wrong: its terms, between operators and parentheses.
 const TERM_SPLIT = /[\s+\-*/()]+/;
@@ -88,8 +123,9 @@ function wrongTerm(formula: string, code: FormulaErrorCode): string | null {
 }
 
 /** Why a formula is refused, in one short line that names the part at fault where one term is. */
-function refusal(formula: string, code: FormulaErrorCode, byAdvantage: boolean): string {
+function refusal(formula: string, code: FormulaErrorCode, byAdvantage: boolean, byPlot: boolean): string {
   if (byAdvantage && code === 'dice') return t('diceRoll.advantageTooMany');
+  if (byPlot && code === 'dice') return t('diceRoll.plotTooMany');
   const token = code === 'syntax' || code === 'faces' || code === 'modifier' ? wrongTerm(formula, code) : null;
   switch (code) {
     case 'syntax': return token ? t('diceRoll.errorToken', { token }) : t('diceRoll.errorUnfinished');
@@ -121,7 +157,7 @@ export function statusMessage(status: TrayStatus, counts: TrayPool = {}): string
   switch (status.kind) {
     case 'empty':
     case 'no-dice': return '';
-    case 'invalid': return refusal(status.formula, status.code, status.byAdvantage);
+    case 'invalid': return refusal(status.formula, status.code, status.byAdvantage, status.byPlot);
     case 'ready': return limitReached(counts) ?? '';
   }
 }

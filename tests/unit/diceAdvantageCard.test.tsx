@@ -19,8 +19,8 @@ const advantaged: DiceRollResult = {
   rolls: [{ die: 'd20', value: 4, max: 20, dropped: true }, { die: 'd20', value: 17, max: 20 }],
 };
 
-describe('a roll made with advantage, on its card', () => {
-  it('shows a Plot modifier and outcome instead of the rolled face', () => {
+describe('a roll on its card', () => {
+  it('shows the Plot face, modifier, and outcome alongside the roll', () => {
     const plot: DiceRollResult = {
       id: 'plot',
       timestamp: 0,
@@ -37,7 +37,25 @@ describe('a roll made with advantage, on its card', () => {
 
     const el = card(plot);
     expect(el.querySelector('.atlas-rolled-dice')?.textContent?.replace(/\u00a0/g, ' '))
-      .toBe('(11) (dropped) · 11 · +4 (Complication) + 5');
+      .toBe('(11) (dropped) · 11 · Plot 2 → +4 (Complication) + 5');
+  });
+
+  it('shows a Plot result in the 2D toast without advantage', () => {
+    const result: DiceRollResult = {
+      id: 'plot-only',
+      timestamp: 0,
+      formula: '1d20',
+      modifiers: 0,
+      total: 17,
+      plotResult: 'opportunity',
+      rolls: [
+        { die: 'd20', value: 17, max: 20 },
+        { die: 'dp', value: 0, max: 6, actual: 5, custom: 'plot', outcome: 'opportunity', modifier: 0 },
+      ],
+    };
+
+    const el = card(result);
+    expect(el.querySelector('.atlas-rolled-dice')?.textContent).toContain('Plot 5 → 0 (Opportunity)');
   });
 
   it('names the side and lists its dice, the kept one in bold and the dropped one lighter in brackets', () => {

@@ -20,6 +20,9 @@ export interface DiceSetDie {
 /** Which way a roll is helped or hindered: advantage, or disadvantage. */
 export type AdvantageSide = 'advantage' | 'disadvantage';
 
+export type PlotSide = 'plot'
+export type PlotResult = 'complication' | 'neutral' | 'opportunity'
+
 /**
  * What advantage (or disadvantage) does to a roll of the set's dice; one per
  * side, an object so that later rules (stacking, a most) can join it.
@@ -38,6 +41,11 @@ export type AdvantageRule =
   | { kind: 'die'; sides: number; name?: string; colour?: string }
   | { kind: 'number'; value: number };
 
+  export type PlotRule =
+  | { kind: 'keep'; tensOnly?: true }
+  | { kind: 'die'; sides: number; name?: string; colour?: string }
+  | { kind: 'number'; value: number };
+
 export type AdvantageKind = AdvantageRule['kind'];
 
 /** What rolling needs of a set: its dice and their rules. A collection's dice rules read as one (`rollingRules`). */
@@ -51,6 +59,8 @@ export interface RollingDice {
   advantage?: AdvantageRule;
   /** Unset: the set rolls no differently with disadvantage. */
   disadvantage?: AdvantageRule;
+  /** Unset: the set rolls no differently with plot. */
+  plot?: PlotRule
 }
 
 export interface DiceSet extends RollingDice {

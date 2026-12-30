@@ -3,7 +3,7 @@ import { ChevronDown, RotateCw } from 'lucide-react';
 import { LabelTooltip } from '../../../packages/components/primitives/tooltip';
 import type { DiceRollResult } from '../../../types/diceTypes';
 import { MINUS, TRAY_SURFACE, TRAY_TOOLTIP_GAP } from './diceTrayPool';
-import { sideLabel } from './diceTrayStatus';
+import { advantageSideLabel } from './diceTrayStatus';
 import { t } from '../../../i18n';
 
 /** A logged roll's formula as the tray writes it: a true minus sign between terms. */
@@ -14,7 +14,14 @@ export function historyFormula(entry: DiceRollResult): string {
 /** A logged roll as the tray names it: its formula, and its side of advantage in the result's own words. */
 export function historyTitle(entry: DiceRollResult): string {
   const formula = historyFormula(entry);
-  return entry.advantage ? t('diceRoll.titleWithSide', { title: formula, side: sideLabel(entry.advantage) }) : formula;
+
+  return entry.plotResult ?
+    entry.advantage ?
+      t('diceRoll.titleWithSideAndPlot', { title: formula, side: advantageSideLabel(entry.advantage) }) :
+      t('diceRoll.titleWithPlot', { title: formula }) :
+    entry.advantage ?
+      t('diceRoll.titleWithSide', { title: formula, side: advantageSideLabel(entry.advantage) }) :
+      formula;
 }
 
 interface DiceTrayHistoryToggleProps {

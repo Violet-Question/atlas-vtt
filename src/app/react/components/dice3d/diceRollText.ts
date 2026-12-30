@@ -1,5 +1,5 @@
 import type { DiceScene } from '../../../dice3d/diceScene';
-import { diceList, diceSum, keptRolls, namedDiceLine, rollFormulaText } from '../../../tools/diceLabels';
+import { diceList, diceSum, keptRolls, namedDiceLine, plotDieText, rollFormulaText } from '../../../tools/diceLabels';
 import { formulaLabel, modifierText, namedModifiersOf, withoutConstantLabels } from '../../../tools/namedModifiers';
 import type { DiceRollResult } from '../../../types/diceTypes';
 import type { RollAudience } from '../dice/diceSourcePresentation';
@@ -113,17 +113,8 @@ export function rollBreakdown(result: DiceRollResult, scene: DiceScene): string 
   if (plot) {
     const ordinary = shown.filter((roll) => roll.custom !== 'plot');
     const ordinaryText = `${diceSum(ordinary)}${suffix}`.trim();
-    const plotModifier = plot.modifier ?? plot.value;
-    const base = plotModifier === 0
-      ? ordinaryText || '0'
-      : `${ordinaryText}${modifierText(plotModifier)}`.trim();
-    if (plot.outcome === 'complication') {
-      return `${base} (${t('diceRoll.plotComplication')})`;
-    }
-    if (plot.outcome === 'opportunity') {
-      return `${base} (${t('diceRoll.plotOpportunity')})`;
-    }
-    return `${base} (${t('diceRoll.plotNoResult')})`;
+    const plotText = plotDieText(plot);
+    return ordinaryText ? `${ordinaryText} · ${plotText}` : plotText;
   }
 
   if (scene.plan[0]?.role === 'tens') {

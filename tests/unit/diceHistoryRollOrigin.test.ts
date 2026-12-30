@@ -16,6 +16,25 @@ vi.mock('../../src/app/dice3d/stagePool', async (importOriginal) => ({
 afterEach(() => vi.restoreAllMocks());
 
 describe('repeating a roll from the dice log', () => {
+  it('repeats Plot from the stored result, including a neutral outcome', () => {
+    const rollDice = vi.fn(() => null);
+    const tool = { rollDice, clearHistory: vi.fn() };
+    const { result } = renderHook(() => useDiceHistory(() => tool));
+    const saved: DiceRollResult = {
+      id: 'plot-saved',
+      timestamp: 0,
+      formula: '1d20',
+      rolls: [{ die: 'dp', value: 0, max: 6, actual: 3, custom: 'plot', outcome: 'neutral', modifier: 0 }],
+      modifiers: 0,
+      total: 0,
+      plotResult: 'neutral',
+    };
+
+    act(() => result.current.repeatRoll(saved));
+
+    expect(rollDice).toHaveBeenCalledWith('1d20', undefined, undefined, { plot: 'plot' });
+  });
+
   it('names nobody in the player window, even beside a shown token with the same id, and keeps the GM log whole', () => {
     // The log holds a roll made on scene A; the view now shows B, whose token reuses the id.
     const player = setupPlayerDice();
@@ -30,7 +49,7 @@ describe('repeating a roll from the dice log', () => {
     const getDiceTool = (): DiceTool => tool;
     const { result } = renderHook(() => useDiceHistory(getDiceTool, log, player.bus));
 
-    act(() => result.current.repeatRoll(saved.formula, saved.source));
+    act(() => result.current.repeatRoll(saved));
 
     expect(emitted).toHaveBeenCalledWith(expect.objectContaining({ source: WOLF_BITE }), undefined);
     expect(addDiceLogEntry).toHaveBeenCalledWith(expect.objectContaining({ source: WOLF_BITE, total: 15 }));

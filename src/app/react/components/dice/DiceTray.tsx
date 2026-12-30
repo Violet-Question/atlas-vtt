@@ -2,9 +2,10 @@ import React, { useId, useRef, useState } from 'react';
 import { cn } from '../../../../utils/cn';
 import { emptyTrayMemory, type DiceTrayMemory, type TrayRoll } from '../../../tools/diceTrayMemory';
 import type { DicePreset, DiceRowSlot } from '../../../types/dicePresetTypes';
-import type { AdvantageSide } from '../../../types/diceSetTypes';
+import type { AdvantageSide, PlotSide } from '../../../types/diceSetTypes';
 import type { DiceRollResult } from '../../../types/diceTypes';
 import { DiceTrayAdvantage, SIDE_KEYS } from './DiceTrayAdvantage';
+import { DiceTrayPlot } from './DiceTrayPlot';
 import { DiceTrayDice } from './DiceTrayDice';
 import { DiceRowEditor } from './DiceRowEditor';
 import { DiceTrayActions } from './DiceTrayActions';
@@ -16,7 +17,7 @@ import { DiceTrayModifier } from './DiceTrayModifier';
 import { DiceTrayHistoryList, DiceTrayHistoryToggle, historyTitle } from './DiceTrayHistory';
 import { clampModifier } from './diceTrayPool';
 import { modifierOf, parseableFormula, withModifier } from './diceTrayText';
-import { advantageMoot, rollSide, statusMessage, trayStatus, type TrayAdvantage, type TrayCheck } from './diceTrayStatus';
+import { advantageMoot, plotMoot, rollPlot, rollSide, statusMessage, trayStatus, type TrayPlot, type TrayAdvantage, type TrayCheck } from './diceTrayStatus';
 import { stopMapKeys, useDiceTrayKeys } from './useDiceTrayKeys';
 import { useSpokenOnce } from './useSpokenOnce';
 import { ANNOUNCE_REST_MS, useTrayAnnouncement } from './useTrayAnnouncement';
@@ -53,6 +54,8 @@ interface DiceTrayProps {
   shareRolls?: ShareRolls | undefined;
   /** Left out where the set has no rule for either side. */
   advantage?: TrayAdvantage | undefined;
+  /** TBD */
+  plot?: TrayPlot | undefined
   /** The collection's saved rolls and dice row (`diceShelf.ts`); left out, the seven standard dice. */
   shelf?: DiceShelf | undefined;
   /** Writes a change of the row; left out where it cannot change (a scene in no collection): no edit mode then. */
@@ -60,7 +63,7 @@ interface DiceTrayProps {
   /** Tells whoever holds the tray what it holds now, as it changes (the saved rolls' panel saves it). */
   onFormula?: ((formula: string) => void) | undefined;
   /** Rolls a saved roll whose dice are designed (`look`) at once, with the side of advantage the tray holds. */
-  onRollPreset?: ((preset: DicePreset, side: AdvantageSide | null) => void) | undefined;
+  onRollPreset?: ((preset: DicePreset, advantageSide: AdvantageSide | null, plotSide: PlotSide | null) => void) | undefined;
   /** The saved rolls' panel: whether it stands open, and its switch (P). Left out where there is none. */
   presetsPanel?: { open: boolean; onToggle: () => void } | undefined;
 }
@@ -75,7 +78,7 @@ interface DiceTrayProps {
  * (the dice log's rolls) rolls an earlier roll again.
  */
 export function DiceTray({
-  memory, onRemember, check, onRoll, history, onRepeat, historyOpen, onHistoryOpen, onClose, mapKeys, shareRolls, advantage,
+  memory, onRemember, check, onRoll, history, onRepeat, historyOpen, onHistoryOpen, onClose, mapKeys, shareRolls, advantage, plot,
   shelf, onShelfChange, onFormula, onRollPreset, presetsPanel,
 }: DiceTrayProps): React.ReactElement {
   const row = shelf?.row ?? STANDARD_ROW;
@@ -111,16 +114,17 @@ export function DiceTray({
     announce();
   };
 
-  const { formula, side } = held;
+  const { formula, advantageSide, plotSide } = held;
   // The row's dice count only their own: the dice of a saved roll in the tray belong to that roll.
   const counts = rowDiceCounts(formula, presets);
-  const status = trayStatus(formula, side, advantage, check);
+  const status = trayStatus(formula, advantageSide, advantage, plotSide, plot, check);
   const moot = advantageMoot(formula, advantage);
+  const plotMooted = plotMoot(formula, plot);
   const message = statusMessage(status, counts);
   const spokenMessage = useSpokenOnce(message, ANNOUNCE_REST_MS);
-  const canClear = formula.trim() !== '' || side !== 'normal';
+  const canClear = formula.trim() !== '' || advantageSide !== 'normal' || plotSide !== 'normal';
 
-  const roll = (made: TrayRoll): boolean => onRoll({ formula: parseableFormula(made.formula), advantage: made.advantage });
+  const roll = (made: TrayRoll): boolean => onRoll({ formula: parseableFormula(made.formula), advantage: made.advantage, plot: made.plot});
 
   /** A logged roll again (a history row, or the newest): it closes the tray as Roll does; only Shift-click keeps it open. */
   const rollAgain = (entry: DiceRollResult): boolean => {
@@ -135,7 +139,7 @@ export function DiceTray({
   /** Rolls what the tray holds; an empty tray rolls its newest recent roll again. */
   const throwDice = (): boolean => {
     if (again) return rollAgain(again);
-    if (status.kind !== 'ready' || !roll({ formula, advantage: status.advantage })) return false;
+    if (status.kind !== 'ready' || !roll({ formula, advantage: status.advantage, plot: status.plot})) return false;
     keep(emptyTrayMemory());
     onClose();
     return true;
@@ -145,14 +149,14 @@ export function DiceTray({
   const rolledDesigned = (slot: DiceRowSlot): boolean => {
     const preset = designedPreset(slot, presets);
     if (!preset) return false;
-    onRollPreset?.(preset, side === 'normal' ? null : side);
+    onRollPreset?.(preset, advantageSide === 'normal' ? null : advantageSide, plotSide === 'normal' ? null : plotSide);
     return true;
   };
 
   const rollNow = (slot: DiceRowSlot): void => {
     if (rolledDesigned(slot)) return;
     const single = slotAlone(formula, slot, presets);
-    if (single !== null) roll({ formula: single, advantage: rollSide(single, side, advantage) });
+    if (single !== null) roll({ formula: single, advantage: rollSide(single, advantageSide, advantage), plot: rollPlot(single, plotSide, plot)});
   };
   const addSlot = (slot: DiceRowSlot): void => {
     if (!rolledDesigned(slot)) editAnnounced((before) => ({ formula: withSlot(before.formula, slot, presets, 1) }));
@@ -197,7 +201,7 @@ export function DiceTray({
     else {
       const choice = advantage && (Object.keys(SIDE_KEYS) as (keyof typeof SIDE_KEYS)[]).find((value) => SIDE_KEYS[value] === key);
       if (!choice || (choice !== 'normal' && !advantage.sides.includes(choice))) return false;
-      keep({ side: choice });
+      keep({ advantageSide: choice });
     }
     return true;
   };
@@ -248,7 +252,10 @@ export function DiceTray({
         </div>
 
         {advantage && (
-          <DiceTrayAdvantage advantage={advantage} side={side} moot={moot} onChange={(value) => keep({ side: value })} />
+          <DiceTrayAdvantage advantage={advantage} side={advantageSide} moot={moot} onChange={(value) => keep({ advantageSide: value })} />
+        )}
+        {plot && (
+          <DiceTrayPlot plot={plot} side={plotSide} moot={plotMooted} onChange={(value) => keep({ plotSide: value })} />
         )}
 
         <div className="atlas-dice-tray__group atlas-dice-tray__group--history">

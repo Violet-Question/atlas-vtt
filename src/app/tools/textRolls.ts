@@ -87,7 +87,7 @@ export function toRollFormula(written: string): string {
   const formula = suffixes.formula;
   const roll = spelled(formula).replace(/\s+(?![^[]*\])/g, '');
   const suffix = [
-    ...(suffixes.sideWord === '' ? [] : [suffixes.sideWord]),
+    ...(suffixes.advantageWord === '' ? [] : [suffixes.advantageWord]),
     ...(suffixes.plotWord === '' ? [] : [suffixes.plotWord]),
   ].join(' ');
   return suffix === '' ? roll : `${roll} ${suffix}`;

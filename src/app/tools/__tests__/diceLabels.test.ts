@@ -18,10 +18,10 @@ const plot = (actual: number, modifier: number, outcome: 'complication' | 'neutr
 
 describe('diceSum', () => {
   it('writes Plot modifiers with their outcomes', () => {
-    expect(diceSum([plot(1, 2, 'complication')])).toBe('+2 (Complication)');
-    expect(diceSum([d(20, 11), plot(2, 4, 'complication')])).toBe('11 + 4 (Complication)');
-    expect(diceSum([plot(3, 0, 'neutral')])).toBe('0 (No Plot Result)');
-    expect(diceSum([plot(5, 0, 'opportunity')])).toBe('0 (Opportunity)');
+    expect(diceSum([plot(1, 2, 'complication')])).toBe('Plot 1 → +2 (Complication)');
+    expect(diceSum([d(20, 11), plot(2, 4, 'complication')])).toBe('11 + Plot 2 → +4 (Complication)');
+    expect(diceSum([plot(3, 0, 'neutral')])).toBe('Plot 3 → 0 (No Plot Result)');
+    expect(diceSum([plot(5, 0, 'opportunity')])).toBe('Plot 5 → 0 (Opportunity)');
   });
 
   it('writes old rolls as before', () => {
@@ -46,10 +46,10 @@ describe('diceSum', () => {
 });
 
 describe('diceList', () => {
-  it('lists Plot outcomes separately from their actual faces', () => {
-    expect(diceList([plot(1, 2, 'complication')])).toBe('+2 (Complication)');
+  it('lists Plot faces, modifiers, and outcomes together', () => {
+    expect(diceList([plot(1, 2, 'complication')])).toBe('Plot 1 → +2 (Complication)');
     expect(diceList([plot(3, 0, 'neutral'), plot(5, 0, 'opportunity')]))
-      .toBe('0 (No Plot Result), 0 (Opportunity)');
+      .toBe('Plot 3 → 0 (No Plot Result), Plot 5 → 0 (Opportunity)');
   });
 
   it('lists the dice of a formula that is no sum, with their marks', () => {
@@ -61,8 +61,8 @@ describe('diceList', () => {
 });
 
 describe('dieLabel', () => {
-  it('labels Plot dice by their modifier and outcome', () => {
-    expect(dieLabel([plot(2, 4, 'complication')], 0)).toBe('dp: +4 (Complication)');
+  it('labels Plot dice by their face, modifier, and outcome', () => {
+    expect(dieLabel([plot(2, 4, 'complication')], 0)).toBe('dp: Plot 2 → +4 (Complication)');
   });
 
   it('shows each die with its term, its label and its marks', () => {

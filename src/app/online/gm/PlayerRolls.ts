@@ -1,5 +1,5 @@
 import type { DiceRules } from '../../types/diceRulesTypes';
-import type { AdvantageSide, DiceSet, RollingDice } from '../../types/diceSetTypes';
+import type { AdvantageSide, DiceSet, PlotSide, RollingDice } from '../../types/diceSetTypes';
 import { completeFormula } from '../../tools/completeFormula';
 import { withoutConstantLabels } from '../../tools/namedModifiers';
 import { diceRollProblem, type RollOptions } from '../../tools/DiceTool';
@@ -16,7 +16,7 @@ import { tokenLabel } from './atlasView.ts';
 import type { LoggedRoll, RollRequest } from './log/TableLog.ts';
 import { rollFaceOf } from './log/logEntries.ts';
 import { MoveRate } from './moveCheck.ts';
-import { playerSide } from './rollAdvantage.ts';
+import { playerAdvantageSide, playerPlotSide } from './rollAdvantage.ts';
 import type { RollNotes } from './RollShare.ts';
 import { hiddenFromPlayers } from '../../perception/framePerception';
 
@@ -52,12 +52,13 @@ export interface RollContext {
   readonly tokens: Readonly<Record<string, TokenEntity>>;
 }
 
-/** How a private roll is made besides its formula: the whisper a roll button stood in, the set, its dice's look and the side of advantage. */
+/** How a private roll is made besides its formula: the whisper a roll button stood in, the set, its dice's look, the side of advantage, and if its a plot roll. */
 interface PrivateRoll {
   readonly whisper: readonly string[] | undefined;
   readonly set: DiceSet | undefined;
   readonly setAppearance: true | undefined;
   readonly advantage: AdvantageSide | undefined;
+  readonly plot: PlotSide | undefined;
 }
 
 export type RollVerdict = { readonly ok: true; readonly tokenId: string | null } | { readonly ok: false; readonly reason: RollRefusal };
@@ -112,7 +113,7 @@ export interface PlayerRollsPorts {
   /** Runs a roll as `who`'s, so the roll's announcement goes to players as theirs (`RollShare.rollAs`). */
   rollAs(who: string, run: () => void, notes: RollNotes): void;
   /** A formula rolled by the shared map's rules without a throw, for a private roll; null where it does not roll. */
-  quietRoll(formula: string, set?: DiceSet, setAppearance?: true, advantage?: AdvantageSide): SharedRoll | null;
+  quietRoll(formula: string, set?: DiceSet, setAppearance?: true, advantage?: AdvantageSide, plot?: PlotSide): SharedRoll | null;
   /** The roll button of the log a roll answers, as its presser may roll it; null where there is none. */
   request(from: string, answer: RollRequestAnswer): RollRequest | null;
   /** The designed roll pinned to the GM's dice row by this id, which players may roll; null for any other. */
@@ -128,9 +129,8 @@ export interface PlayerRollsPorts {
 /**
  * Players' rolls, made by the GM's own Atlas: the shared tab's dice tool rolls the formula by the map's
  * rules (criticals, exploding dice), throws it on the GM's screen and logs it, for the player's token
- * when the check lets it name one. A roll that asks for advantage or disadvantage takes it where the
- * dice it is rolled with rule that side for it (`playerSide`), and is rolled plain elsewhere. A roll
- * that is not made is refused to its sender alone.
+ * when the check lets it name one. Advantage or disadvantage follows the set's rule, and Plot adds a
+ * Plot die where requested. A roll that is not made is refused to its sender alone.
  */
 export class PlayerRolls {
   private readonly rate = new MoveRate(ROLL_BURST, ROLLS_PER_SECOND);
@@ -175,12 +175,13 @@ export class PlayerRolls {
     const setAppearance = request === undefined ? message.setAppearance : undefined;
     const rules = set ?? dice?.rules();
     const formula = rolledFormula(message.formula, rules);
-    const advantage = rules === undefined ? undefined : playerSide(formula, rules, message.advantage);
+    const advantage = rules === undefined ? undefined : playerAdvantageSide(formula, rules, message.advantage);
+    const plot = rules === undefined ? undefined : playerPlotSide(formula, rules, message.plot);
     // Refused here, not by the dice tool, which would tell the GM with a notice (a written side the dice cannot take)
-    if (rules !== undefined && diceRollProblem(formula, rules, advantage) !== null) return this.refuse('formula', from);
-    if (mode !== 'public') return this.rollPrivately(from, formula, mode, tokenId, source, context, notes, { whisper: request?.to, set, setAppearance, advantage });
+    if (rules !== undefined && diceRollProblem(formula, rules, advantage, plot) !== null) return this.refuse('formula', from);
+    if (mode !== 'public') return this.rollPrivately(from, formula, mode, tokenId, source, context, notes, { whisper: request?.to, set, setAppearance, advantage, plot});
     if (dice === null || context.mapPath === null) return this.refuse('unavailable', from);
-    const options: RollOptions = { ...(set && { set }), ...(setAppearance && { setAppearance }), ...(advantage && { advantage }) };
+    const options: RollOptions = { ...(set && { set }), ...(setAppearance && { setAppearance }), ...(advantage && { advantage }), ...(plot && { plot })};
     const origin = tokenId === null ? undefined : { viewId: dice.viewId, mapPath: context.mapPath, tokenId };
     let rolled = false;
     this.ports.rollAs(from, () => {
@@ -191,8 +192,8 @@ export class PlayerRolls {
 
   /** A private roll: into the log for its audience, and thrown on the roller's page unless it is blind. */
   private rollPrivately(from: string, formula: string, mode: Exclude<RollMode, 'public'>, tokenId: string | null, source: NonNullable<DiceRollResult['source']>, context: RollContext, notes: RollNotes, how: PrivateRoll): void {
-    const { whisper, set, setAppearance, advantage } = how;
-    const quiet = this.ports.quietRoll(formula, set, setAppearance, advantage);
+    const { whisper, set, setAppearance, advantage, plot} = how;
+    const quiet = this.ports.quietRoll(formula, set, setAppearance, advantage, plot);
     if (quiet === null) return this.refuse('formula', from);
     const roll: SharedRoll = notes.flavor === undefined ? quiet : { ...quiet, source: { type: 'toolbar', abilityName: notes.flavor } };
     const token = tokenId === null ? null : this.ports.alias(tokenId);

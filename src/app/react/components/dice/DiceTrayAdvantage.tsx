@@ -2,7 +2,7 @@ import React from 'react';
 import { SegmentedControl } from '../../../packages/components/primitives/SegmentedControl';
 import type { AdvantageSide } from '../../../types/diceSetTypes';
 import type { TrayAdvantageChoice } from '../../../tools/diceTrayMemory';
-import { sideLabel, type TrayAdvantage } from './diceTrayStatus';
+import { advantageSideLabel, type TrayAdvantage } from './diceTrayStatus';
 import { TRAY_SURFACE } from './diceTrayPool';
 import { t } from '../../../i18n';
 
@@ -24,10 +24,11 @@ interface DiceTrayAdvantageProps {
 export function DiceTrayAdvantage({ advantage, side, moot, onChange }: DiceTrayAdvantageProps): React.ReactElement {
   const sideOption = (value: AdvantageSide): { value: AdvantageSide; label: string; shortcut: string; disabled?: boolean; hint?: string } => ({
     value,
-    label: sideLabel(value),
+    label: advantageSideLabel(value),
     shortcut: SIDE_KEYS[value].toUpperCase(),
     ...(moot && { disabled: true, hint: t('diceRoll.advantageOnly', { dice: advantage.dice }) }),
   });
+
   return (
     <SegmentedControl<TrayAdvantageChoice>
       className="atlas-segmented--fit atlas-dice-tray__advantage"

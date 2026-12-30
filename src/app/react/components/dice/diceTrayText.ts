@@ -136,7 +136,7 @@ export function withPreset(text: string, formula: string, delta: 1 | -1): string
   const formulaSuffixes = writtenSuffixes(formula);
   if (!formulaSuffixes.valid) return changed;
   const suffix = [
-    ...(formulaSuffixes.sideWord === '' ? [] : [formulaSuffixes.sideWord]),
+    ...(formulaSuffixes.advantageWord === '' ? [] : [formulaSuffixes.advantageWord]),
     ...(formulaSuffixes.plotWord === '' ? [] : [formulaSuffixes.plotWord]),
   ].join(' ');
   if (suffix === '') return changed;
@@ -144,14 +144,14 @@ export function withPreset(text: string, formula: string, delta: 1 | -1): string
   if (!now.valid) return changed;
   if (delta > 0) {
     const nowSuffix = [
-      ...(now.sideWord === '' ? [] : [now.sideWord]),
+      ...(now.advantageWord === '' ? [] : [now.advantageWord]),
       ...(now.plotWord === '' ? [] : [now.plotWord]),
     ].join(' ');
     return nowSuffix === '' ? `${changed.trimEnd()} ${suffix}`.trim() : changed;
   }
   // ponytail: a side typed by hand that matches goes with the roll's last copy too; telling them apart needs the tray to remember who wrote it
   const nowSuffix = [
-    ...(now.sideWord === '' ? [] : [now.sideWord]),
+    ...(now.advantageWord === '' ? [] : [now.advantageWord]),
     ...(now.plotWord === '' ? [] : [now.plotWord]),
   ].join(' ');
   const gone = presetCount(changed, formula) === 0

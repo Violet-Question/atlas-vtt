@@ -2,7 +2,7 @@ import React from 'react';
 import { LabelTooltip, TooltipProvider } from '../../../packages/components/primitives/tooltip';
 import type { DicePreset, DiceRowSlot } from '../../../types/dicePresetTypes';
 import { DieFace } from './DieFace';
-import { PresetFace } from './presetFace';
+import { PresetFace } from './PresetFace';
 import { PresetLookFace } from './PresetLookFace';
 import { presetText } from './presetLook';
 import { MAX_DICE, MAX_PER_DIE, TRAY_TOOLTIP_GAP, trayDiceCount, type TrayPool } from './diceTrayPool';

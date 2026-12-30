@@ -68,7 +68,7 @@ describe('panel text', () => {
       outcome: 'complication',
       modifier: 2,
     }]);
-    expect(rollBreakdown(complication, sceneFromRolls(complication.rolls)!)).toBe('+ 2 (Complication)');
+    expect(rollBreakdown(complication, sceneFromRolls(complication.rolls)!)).toBe('Plot 1 → +2 (Complication)');
 
     const noResult = result('plot-3', [{
       die: 'dp',
@@ -79,7 +79,7 @@ describe('panel text', () => {
       outcome: 'neutral',
       modifier: 0,
     }]);
-    expect(rollBreakdown(noResult, sceneFromRolls(noResult.rolls)!)).toBe('0 (No Plot Result)');
+    expect(rollBreakdown(noResult, sceneFromRolls(noResult.rolls)!)).toBe('Plot 3 → 0 (No Plot Result)');
 
     const opportunity = result('plot-5', [{
       die: 'dp',
@@ -90,7 +90,7 @@ describe('panel text', () => {
       outcome: 'opportunity',
       modifier: 0,
     }]);
-    expect(rollBreakdown(opportunity, sceneFromRolls(opportunity.rolls)!)).toBe('0 (Opportunity)');
+    expect(rollBreakdown(opportunity, sceneFromRolls(opportunity.rolls)!)).toBe('Plot 5 → 0 (Opportunity)');
   });
 
   it('names the action, never the creature: its portrait says who rolled', () => {

@@ -4,9 +4,9 @@ import { codeRoll } from '../../../src/app/noteDice/noteDiceLinks';
 import { trayStatus, type TrayAdvantage } from '../../../src/app/react/components/dice/diceTrayStatus';
 import { slotAlone } from '../../../src/app/react/components/dice/diceTraySlots';
 import { modifierOf, presetCount, withDie, withModifier, withPreset } from '../../../src/app/react/components/dice/diceTrayText';
-import { advantageSidesFor, ruledSides } from '../../../src/app/tools/diceAdvantage';
+import { advantageSidesFor, ruledAdvantageSides } from '../../../src/app/tools/diceAdvantage';
 import { DiceTool, rollDiceFormula, type DiceRollInputs } from '../../../src/app/tools/DiceTool';
-import { combinedSide, writtenSide, writtenSuffixes } from '../../../src/app/tools/writtenAdvantage';
+import { combinedAdvantageSide, writtenSide, writtenSuffixes } from '../../../src/app/tools/writtenAdvantage';
 import type { DiceSet } from '../../../src/app/types/diceSetTypes';
 import { EventEmitter } from '../../../src/app/utils/typedEmitter';
 
@@ -39,14 +39,14 @@ describe('reading the side a formula writes', () => {
   it('reads Plot and advantage suffixes in either order', () => {
     expect(writtenSuffixes('1d20+5 adv plot')).toMatchObject({
       formula: '1d20+5',
-      side: 'advantage',
-      plot: true,
+      advantageSide: 'advantage',
+      plotSide: true,
       valid: true,
     });
     expect(writtenSuffixes('1d20+5 plot adv')).toMatchObject({
       formula: '1d20+5',
-      side: 'advantage',
-      plot: true,
+      advantageSide: 'advantage',
+      plotSide: true,
       valid: true,
     });
     expect(writtenSuffixes('1d20+5 adv adv plot').valid).toBe(false);
@@ -54,22 +54,22 @@ describe('reading the side a formula writes', () => {
   });
 
   it('reads adv and dis as the last word, in any case, and the word alone', () => {
-    expect(writtenSide('1d20+5 adv')).toEqual({ formula: '1d20+5', side: 'advantage', word: 'adv' });
-    expect(writtenSide('+3  DIS ')).toEqual({ formula: '+3', side: 'disadvantage', word: 'DIS' });
-    expect(writtenSide('adv')).toEqual({ formula: '', side: 'advantage', word: 'adv' });
+    expect(writtenSide('1d20+5 adv')).toEqual({ formula: '1d20+5', advantageSide: 'advantage', word: 'adv' });
+    expect(writtenSide('+3  DIS ')).toEqual({ formula: '+3', advantageSide: 'disadvantage', word: 'DIS' });
+    expect(writtenSide('adv')).toEqual({ formula: '', advantageSide: 'advantage', word: 'adv' });
   });
 
   it('leaves everything else to the parser', () => {
     for (const formula of ['1d20+5', '1d20+5adv', '1d20[dis]', '1d20 adv + 2', '1d20 advantage']) {
-      expect(writtenSide(formula)).toEqual({ formula, side: null, word: '' });
+      expect(writtenSide(formula)).toEqual({ formula, advantageSide: null, word: '' });
     }
   });
 
   it('cancels a written side against the opposite one asked for', () => {
-    expect(combinedSide('advantage', null)).toBe('advantage');
-    expect(combinedSide(null, 'disadvantage')).toBe('disadvantage');
-    expect(combinedSide('advantage', 'advantage')).toBe('advantage');
-    expect(combinedSide('advantage', 'disadvantage')).toBeNull();
+    expect(combinedAdvantageSide('advantage', null)).toBe('advantage');
+    expect(combinedAdvantageSide(null, 'disadvantage')).toBe('disadvantage');
+    expect(combinedAdvantageSide('advantage', 'advantage')).toBe('advantage');
+    expect(combinedAdvantageSide('advantage', 'disadvantage')).toBeNull();
   });
 });
 
@@ -77,7 +77,8 @@ describe('rolling a formula that writes its side', () => {
   it('adds a Plot die after written advantage in either suffix order', () => {
     const first = rollDiceFormula('1d20+5 adv plot', d20, inputs([4, 20], [17, 20], [1, 6]))!;
     expect(first.advantage).toBe('advantage');
-    expect(first.formula).toBe('1d20+5 plot');
+    expect(first.formula).toBe('1d20+5');
+    expect(first.plotResult).toBe('complication');
     expect(first.total).toBe(24);
     expect(first.rolls.at(-1)).toMatchObject({
       die: 'dp',
@@ -88,7 +89,8 @@ describe('rolling a formula that writes its side', () => {
 
     const second = rollDiceFormula('1d20+5 plot adv', d20, inputs([4, 20], [17, 20], [2, 6]))!;
     expect(second.advantage).toBe('advantage');
-    expect(second.formula).toBe('1d20+5 plot');
+    expect(second.formula).toBe('1d20+5');
+    expect(second.plotResult).toBe('complication');
     expect(second.total).toBe(26);
   });
 
@@ -130,15 +132,23 @@ describe('rolling a formula that writes its side', () => {
 });
 
 describe('the dice tray with a written side', () => {
-  const tray: TrayAdvantage = { sides: ruledSides(d20), applies: (formula) => advantageSidesFor(formula, d20).length > 0, dice: 'd20' };
+  const tray: TrayAdvantage = { sides: ruledAdvantageSides(d20), applies: (formula) => advantageSidesFor(formula, d20).length > 0, dice: 'd20' };
+  const plotTray = { sides: ['plot'] as const, applies: () => true };
   const tool = new DiceTool(new EventEmitter(), () => d20, inputs());
-  const check = (formula: string, side: 'advantage' | 'disadvantage' | null): ReturnType<DiceTool['checkRoll']> =>
-    tool.checkRoll(formula, side ? { advantage: side } : undefined);
+  const check = (
+    formula: string,
+    advantageSide: 'advantage' | 'disadvantage' | null,
+    plotSide: 'plot' | null,
+  ): ReturnType<DiceTool['checkRoll']> =>
+    tool.checkRoll(formula, {
+      ...(advantageSide && { advantage: advantageSide }),
+      ...(plotSide && { plot: plotSide }),
+    });
 
   it('is ready to roll, the word included, and leaves the other side to cancel it', () => {
-    expect(trayStatus('1d20 + 5 adv', 'normal', tray, check)).toEqual({ kind: 'ready', formula: '1d20 + 5 adv', advantage: null });
-    expect(trayStatus('+5 adv', 'disadvantage', tray, check)).toEqual({ kind: 'ready', formula: '+5 adv', advantage: 'disadvantage' });
-    expect(trayStatus('2d8 adv', 'normal', tray, check)).toMatchObject({ kind: 'invalid', code: 'advantage' });
+    expect(trayStatus('1d20 + 5 adv', 'normal', tray, 'normal', plotTray, check)).toEqual({ kind: 'ready', formula: '1d20 + 5 adv', advantage: null, plot: null });
+    expect(trayStatus('+5 adv', 'disadvantage', tray, 'normal', plotTray, check)).toEqual({ kind: 'ready', formula: '+5 adv', advantage: 'disadvantage', plot: null });
+    expect(trayStatus('2d8 adv', 'normal', tray, 'normal', plotTray, check)).toMatchObject({ kind: 'invalid', code: 'advantage' });
   });
 
   it('keeps the word last when clicks change the dice or the modifier', () => {

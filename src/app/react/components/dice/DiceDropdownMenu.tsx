@@ -10,8 +10,8 @@ import { Tutorial } from '../../../onboarding/Tutorial';
 import { savedRollsSteps } from '../../../onboarding/savedRollsTour';
 import { t } from '../../../i18n';
 import { statusMessage } from './diceTrayStatus';
-import type { TrayAdvantage } from './diceTrayStatus';
-import { advantageSidesFor, ruledSides } from '../../../tools/diceAdvantage';
+import type { TrayAdvantage, TrayPlot } from './diceTrayStatus';
+import { advantageSidesFor, plotSidesFor, ruledAdvantageSides, ruledPlotSides } from '../../../tools/diceAdvantage';
 import { setRollText } from '../../../gameSystems/diceSets';
 import { canRunMapHotkeys } from '../../../keyboard/mapHotkeys';
 import { useAtlasUI } from '../../root/AtlasUIContext';
@@ -28,9 +28,17 @@ export interface DiceDropdownMenuProps {
 /** What advantage the collection's dice set offers the tray; undefined where it has no rule. */
 function trayAdvantage(diceTool: DiceTool): TrayAdvantage | undefined {
   const rules = diceTool.rollingDice();
-  const sides = ruledSides(rules);
+  const sides = ruledAdvantageSides(rules);
   return sides.length > 0
     ? { sides, applies: (formula) => advantageSidesFor(formula, rules).length > 0, dice: setRollText(rules.dice) }
+    : undefined;
+}
+
+function trayPlot(diceTool: DiceTool): TrayPlot | undefined {
+  const rules = diceTool.rollingDice();
+  const sides = ruledPlotSides(rules);
+  return sides.length > 0
+    ? { sides, applies: (formula) => plotSidesFor(formula, rules).length > 0 }
     : undefined;
 }
 
@@ -50,6 +58,7 @@ export function DiceDropdownMenu({ diceTool, isOpen, onToggle, triggerRef }: Dic
   const shareRolls = useShareRolls();
   // Read as the tray opens: it unmounts when closed, so a set changed meanwhile is read anew.
   const advantage = isOpen ? trayAdvantage(diceTool) : undefined;
+  const plot = isOpen ? trayPlot(diceTool) : undefined
   const saved = useSavedRolls(diceTool);
   const { shelf, change } = saved;
   const [presetsOpen, setPresetsOpen] = useState<boolean>(() => app?.loadLocalStorage?.(PRESETS_OPEN_KEY) === true);
@@ -64,7 +73,7 @@ export function DiceDropdownMenu({ diceTool, isOpen, onToggle, triggerRef }: Dic
   }, [isOpen, diceTool]);
   const problemOf = (formula: string): string | null => {
     const error = diceTool.checkRoll(formula);
-    return error ? statusMessage({ kind: 'invalid', formula, code: error.code, byAdvantage: false }) : null;
+    return error ? statusMessage({ kind: 'invalid', formula, code: error.code, byAdvantage: false, byPlot: false }) : null;
   };
 
   // ── Click-outside ────────────────────────────
@@ -127,10 +136,18 @@ export function DiceDropdownMenu({ diceTool, isOpen, onToggle, triggerRef }: Dic
         <DiceTray
           memory={diceTool.tray}
           onRemember={(memory) => diceTool.rememberTray(memory)}
-          check={(formula, side) => diceTool.checkRoll(formula, side ? { advantage: side } : undefined)}
-          onRoll={({ formula, advantage: side }) => diceTool.rollDice(formula, undefined, undefined, side ? { advantage: side } : undefined) !== null}
+          check={(formula, advantageSide, plotSide) => diceTool.checkRoll(formula, {
+            ...(advantageSide && { advantage: advantageSide }),
+            ...(plotSide === 'plot' && { plot: 'plot' as const }),
+          })}
+          onRoll={({ formula, advantage: advantageSide, plot: plotSide }) => {
+            return diceTool.rollDice(formula, undefined, undefined, {
+              ...(advantageSide && { advantage: advantageSide }),
+              ...(plotSide === 'plot' && { plot: 'plot' as const }),
+            }) !== null;
+          }}
           history={history}
-          onRepeat={(entry) => diceTool.rollDice(entry.formula, entry.source, undefined, entry.advantage ? { advantage: entry.advantage } : undefined) !== null}
+          onRepeat={(entry) => diceTool.rollDice(entry.formula, entry.source, undefined, { ...(entry.advantage ? { advantage: entry.advantage } : undefined), ...(entry.plotResult ? { plot: 'plot' } : undefined) }) !== null}
           historyOpen={historyOpen}
           onHistoryOpen={(open) => {
             setHistoryOpen(open);
@@ -139,11 +156,12 @@ export function DiceDropdownMenu({ diceTool, isOpen, onToggle, triggerRef }: Dic
           onClose={onToggle}
           mapKeys={(event) => canRunMapHotkeys(event, viewId)}
           advantage={advantage}
+          plot={plot}
           shelf={shelf}
           onShelfChange={change ?? undefined}
           onFormula={setTrayFormula}
           presetsPanel={change ? { open: presetsOpen, onToggle: togglePresets } : undefined}
-          onRollPreset={(preset, side) => saved.roll(preset, side)}
+          onRollPreset={(preset, advantageSide, plotSide) => saved.roll(preset, advantageSide, plotSide)}
           {...(shareRolls && { shareRolls })}
         />
       </div>

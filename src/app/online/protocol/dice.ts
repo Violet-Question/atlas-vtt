@@ -25,10 +25,14 @@ export const MAX_NAMED_MODIFIERS = 20;
 
 /** Which way a roll is helped or hindered: rolled as the GM's dice set's rule for that side says. */
 export type AdvantageSide = 'advantage' | 'disadvantage';
+export type PlotSide = 'plot';
+export type PlotResult = 'opportunity' | 'neutral' | 'complication'
 
 export const ADVANTAGE_SIDES: readonly AdvantageSide[] = ['advantage', 'disadvantage'];
+export const PLOT_SIDES: readonly PlotSide[] = ['plot'];
 
 export const isAdvantageSide = (value: unknown): value is AdvantageSide => value === 'advantage' || value === 'disadvantage';
+export const isPlotSide = (value: unknown): value is PlotSide => value === 'plot';
 
 /** The most groups of dice a dice set names. */
 export const MAX_ROLL_DICE_GROUPS = 20;
@@ -38,13 +42,14 @@ const MAX_GROUP_DICE = 100;
 const MAX_SIDES = 8;
 
 /**
- * What a page needs of the dice a roll is made with to offer advantage: the set's own dice, in its
- * order (a bare bonus is rolled with them, and advantage changes only a roll that holds them), and the
- * sides its rules say anything for. A roll the set's dice are not in rolls as it is.
+ * What a page needs of the dice a roll is made with to offer advantage or Plot: the set's own dice, in
+ * its order (a bare bonus is rolled with them, and advantage changes only a roll that holds them), and
+ * the sides its rules say anything for. A roll the set's dice are not in rolls as it is.
  */
 export interface SharedRollDice {
   readonly dice: readonly { readonly count: number; readonly sides: number }[];
   readonly sides: readonly AdvantageSide[];
+  readonly plotSides?: readonly PlotSide[];
 }
 
 /** The roll button a roll answers: the log entry that offers it and which of its rolls. */
@@ -80,6 +85,8 @@ export interface PlayerRoll {
    * side rolls plain. Added later: an older GM rolls plain, an older page never asks.
    */
   readonly advantage?: AdvantageSide;
+  /** Ask the GM to add one Plot die. */
+  readonly plot?: PlotSide
   /**
    * The designed roll of the GM's dice row this is (`SharedRowRoll.id`): the GM's Atlas rolls that roll
    * with its own dice, names and colours, and `formula` is only what a page shows. Added later: an older
@@ -97,6 +104,10 @@ export interface SharedDie {
   readonly die: string;
   readonly value: number;
   readonly max: number;
+  readonly custom?: 'plot';
+  readonly actual?: number;
+  readonly outcome?: PlotResult;
+  readonly modifier?: number;
   readonly min?: -1;
   readonly negative?: true;
   readonly exploded?: true;
@@ -134,6 +145,8 @@ export interface SharedRoll {
    * none, and an older page rolls it again plain.
    */
   readonly advantage?: AdvantageSide;
+  /** The roll included a Plot die. */
+  readonly plot?: PlotSide
 }
 
 /** A constant of a roll written with a label: `+2[Proficiency]` is Proficiency, 2; a subtracted one is negative. */
@@ -171,13 +184,20 @@ function parseDiceGroup(value: unknown): SharedRollDice['dice'][number] | null {
   return { count: value.count, sides: value.sides };
 }
 
+function parsePlotSides(value: unknown): readonly PlotSide[] | null {
+  if (!Array.isArray(value) || value.length > MAX_SIDES) return null;
+  return PLOT_SIDES.filter((side) => value.includes(side));
+}
+
 /** A roll's dice as a page reads them, or undefined for anything malformed; a side it does not know is left out. */
 export function parseRollDice(value: unknown): SharedRollDice | undefined {
   if (!isRecord(value) || !Array.isArray(value.dice) || value.dice.length > MAX_ROLL_DICE_GROUPS || !Array.isArray(value.sides) || value.sides.length > MAX_SIDES) return undefined;
   const dice = value.dice.map(parseDiceGroup);
   if (dice.some((group) => group === null)) return undefined;
+  const plotSides = value.plotSides === undefined ? undefined : parsePlotSides(value.plotSides);
+  if (plotSides === null) return undefined;
   const sides = ADVANTAGE_SIDES.filter((side) => (value.sides as unknown[]).includes(side));
-  return { dice: dice as SharedRollDice['dice'][number][], sides };
+  return { dice: dice as SharedRollDice['dice'][number][], sides, ...(plotSides !== undefined && { plotSides }) };
 }
 
 function parseRequestAnswer(value: unknown): RollRequestAnswer | null {
@@ -203,6 +223,7 @@ export function parsePlayerRoll(value: Record<string, unknown>): PlayerRoll | nu
     ...(request !== undefined && { request }),
     ...(value.setAppearance === true && { setAppearance: true }),
     ...(isAdvantageSide(value.advantage) && { advantage: value.advantage }),
+    ...(isPlotSide(value.plot) && {plot: value.plot}),
     ...(isRowRollId(value.preset) && { preset: value.preset }),
   };
 }
@@ -210,18 +231,56 @@ export function parsePlayerRoll(value: Record<string, unknown>): PlayerRoll | nu
 const FLAGS = ['negative', 'exploded', 'rerolled', 'dropped', 'success', 'failure'] as const;
 const DIE_LABEL = /^[\p{L}\p{N}' -]{1,24}$/u;
 
+function plotFaceResult(actual: number): { readonly outcome: PlotResult; readonly modifier: number } {
+  if (actual === 1) return { outcome: 'complication', modifier: 2 };
+  if (actual === 2) return { outcome: 'complication', modifier: 4 };
+  if (actual <= 4) return { outcome: 'neutral', modifier: 0 };
+  return { outcome: 'opportunity', modifier: 0 };
+}
+
 function parseDie(value: unknown): SharedDie | null {
   if (!isRecord(value)) return null;
-  const { die, value: rolled, max, min, label, name, colour } = value;
+  const { die, value: rolled, max, min, label, name, colour, custom, actual, outcome, modifier } = value;
   const fate = die === 'dF';
+  const plot = die === 'dp';
   if (typeof die !== 'string' || !isInteger(max, 1, MAX_FACES) || !isInteger(rolled, -1, max)) return null;
-  if (fate ? max !== 1 || min !== -1 : die !== `d${max}` || min !== undefined || rolled < 1) return null;
   if (FLAGS.some((flag) => value[flag] !== undefined && value[flag] !== true)) return null;
   if (label !== undefined && (typeof label !== 'string' || label.length > MAX_DIE_LABEL || !DIE_LABEL.test(label))) return null;
   if (name !== undefined && (typeof name !== 'string' || name.trim() === '' || name.length > 40 || /[\p{Cc}\p{Cf}]/u.test(name))) return null;
   if (colour !== undefined && (typeof colour !== 'string' || !/^#[0-9a-f]{6}$/i.test(colour))) return null;
   const flags = Object.fromEntries(FLAGS.filter((flag) => value[flag] === true).map((flag) => [flag, true]));
-  return { die, value: rolled, max, ...(fate && { min: -1 as const }), ...flags, ...(label !== undefined && { label }), ...(name !== undefined && { name }), ...(colour !== undefined && { colour }) };
+  if (plot) {
+    if (
+      max !== 6
+      || min !== undefined
+      || custom !== 'plot'
+      || !isInteger(actual, 1, 6)
+      || !isInteger(modifier, 0, 4)
+      || (outcome !== 'complication' && outcome !== 'neutral' && outcome !== 'opportunity')
+      || rolled !== modifier
+      || plotFaceResult(actual).outcome !== outcome
+      || plotFaceResult(actual).modifier !== modifier
+      || FLAGS.some((flag) => value[flag] !== undefined)
+      || label !== undefined
+    ) return null;
+    return {
+      die, value: rolled, max, custom: 'plot', actual, outcome, modifier,
+      ...(name !== undefined && { name }),
+      ...(colour !== undefined && { colour }),
+    };
+  }
+  if (
+    custom !== undefined || actual !== undefined || outcome !== undefined || modifier !== undefined
+    || (fate ? max !== 1 || min !== -1 : die !== `d${max}` || min !== undefined || rolled < 1)
+  ) return null;
+  return {
+    die, value: rolled, max,
+    ...(fate && { min: -1 as const }),
+    ...flags,
+    ...(label !== undefined && { label }),
+    ...(name !== undefined && { name }),
+    ...(colour !== undefined && { colour }),
+  };
 }
 
 function parseSource(value: unknown): SharedRoll['source'] | null {
@@ -253,7 +312,7 @@ function parseNamedModifiers(value: unknown, modifiers: number, linear: boolean)
   return Math.abs(plain) <= MAX_TOTAL ? entries : undefined;
 }
 
-/** A shared roll as the client reads it, or null for anything malformed: nothing else reaches the dice. A side of advantage it does not know is left out. */
+/** A shared roll as the client reads it, or null for anything malformed: nothing else reaches the dice. Unknown roll sides are left out. */
 export function parseSharedRoll(value: unknown): SharedRoll | null {
   if (!isRecord(value)) return null;
   const { id, timestamp, formula, modifiers, total, crit } = value;
@@ -270,6 +329,7 @@ export function parseSharedRoll(value: unknown): SharedRoll | null {
     ...(value.linear === false && { linear: false as const }),
     ...(namedModifiers !== undefined && { namedModifiers }),
     ...(isAdvantageSide(value.advantage) && { advantage: value.advantage }),
+    ...(isPlotSide(value.plot) && { plot: value.plot }),
     ...(crit !== undefined && { crit }),
     ...(source !== undefined && { source }),
   };
