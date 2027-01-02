@@ -1,5 +1,5 @@
 import { parseFormula } from './parseFormula';
-import { writtenSuffixes } from './writtenAdvantage';
+import { writtenSuffixes } from './writtenSuffix';
 
 /**
  * Whether Atlas's dice tool rolls a formula as it stands: it parses, and holds at least one die. A side

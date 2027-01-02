@@ -6,7 +6,7 @@ import type { AdvantageSide, DiceSet, PlotSide, RolledWithSet, RollingDice } fro
 import { rollingRules } from '../gameSystems/diceSets';
 import { completeFormula, type CompleteFormula } from './completeFormula';
 import { withAdvantage, type AdvantagedFormula } from './diceAdvantage';
-import { combinedAdvantageSide, writtenSuffixes } from './writtenAdvantage';
+import { combinedAdvantageSide, writtenSuffixes } from './writtenSuffix';
 import { getDiceCrit } from './diceCrit';
 import { rollFormula } from './diceFormula';
 import { dressSetDice } from './diceAppearance';

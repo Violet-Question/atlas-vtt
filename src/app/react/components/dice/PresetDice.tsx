@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { MAX_SET_GROUPS } from '../../../gameSystems/diceSets';
 import { parseFormula } from '../../../tools/parseFormula';
-import { writtenSide } from '../../../tools/writtenAdvantage';
+import { writtenSide } from '../../../tools/writtenSuffix';
 import type { DicePreset } from '../../../types/dicePresetTypes';
 import type { DiceSetDie } from '../../../types/diceSetTypes';
 import { DieStill } from '../collection-settings/dice-lab/DieStill';

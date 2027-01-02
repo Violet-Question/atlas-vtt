@@ -6,7 +6,7 @@
  */
 
 import { parseRating } from '../../creatures/creatureValues';
-import { writtenSuffixes } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenSuffix';
 import type { FieldValue } from '../model/templateTypes';
 
 /** A Unicode minus (U+2212) or an en dash typed for one. */

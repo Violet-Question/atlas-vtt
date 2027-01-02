@@ -4,7 +4,7 @@
  */
 import type { DicePreset, DiceRowSlot } from '../../../types/dicePresetTypes';
 import { MAX_DICE, MAX_PER_DIE, diceCounts, modifierSuffix, trayDiceCount, writeTray } from './diceTrayPool';
-import { changedBeforeSide } from '../../../tools/writtenAdvantage';
+import { changedBeforeSide } from '../../../tools/writtenSuffix';
 import { modifierOf, presetTerm, withDie, withPreset, withoutPresetTerms } from './diceTrayText';
 
 /** A saved roll written as a formula, which joins what the tray holds; a designed one rolls on its own. */

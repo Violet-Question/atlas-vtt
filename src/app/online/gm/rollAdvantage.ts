@@ -2,7 +2,7 @@ import type { AdvantageSide, SharedRollDice } from '../protocol/index.ts';
 import { rollingRules } from '../../gameSystems/diceSets';
 import { completeFormula } from '../../tools/completeFormula';
 import { ruledAdvantageSides, ruledPlotSides, withAdvantage } from '../../tools/diceAdvantage';
-import { writtenSuffixes } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenSuffix.ts';
 import type { DiceRules } from '../../types/diceRulesTypes';
 import type { PlotSide, RollingDice } from '../../types/diceSetTypes';
 import type { TokenEntity } from '../../types';

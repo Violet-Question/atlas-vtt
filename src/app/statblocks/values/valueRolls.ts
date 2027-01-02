@@ -6,7 +6,7 @@
  */
 
 import { rollPieces } from '../../tools/textRolls';
-import { writtenSuffixes } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenSuffix';
 
 /** A whole number as written on a card: an optional sign (minus sign and en dash included) on at most four digits. */
 const WHOLE_NUMBER = /^([+\-−–]?)(\d{1,4})$/;

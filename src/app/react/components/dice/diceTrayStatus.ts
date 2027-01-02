@@ -5,7 +5,7 @@
 import { FORMULA_LIMITS, parseFormula, type FormulaError, type FormulaErrorCode } from '../../../tools/parseFormula';
 import type { AdvantageSide, PlotSide } from '../../../types/diceSetTypes';
 import type { TrayAdvantageChoice, TrayPlotChoice } from '../../../tools/diceTrayMemory';
-import { writtenSuffixes } from '../../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../../tools/writtenSuffix';
 import { MAX_DICE, MAX_PER_DIE, trayDiceCount, type TrayPool } from './diceTrayPool';
 import { modifierOf, parseableFormula } from './diceTrayText';
 import { t } from '../../../i18n';

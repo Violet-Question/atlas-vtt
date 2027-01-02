@@ -9,7 +9,7 @@ import type { AdvantageRule, AdvantageSide, PlotSide, RollingDice } from '../typ
 import { completeFormula } from './completeFormula';
 import type { DieLook } from './diceFormula';
 import { checkFormula } from './formulaChecks';
-import { writtenSuffixes } from './writtenAdvantage';
+import { writtenSuffixes } from './writtenSuffix';
 import type { DiceTerm, FormulaError, FormulaNode, FormulaTerm, ParsedFormula } from './formulaTypes';
 
 export const ADVANTAGE_SIDES: readonly AdvantageSide[] = ['advantage', 'disadvantage'];

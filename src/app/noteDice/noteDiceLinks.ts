@@ -1,6 +1,6 @@
 import { createDiceLink, linkDiceIn } from '../services/statblockDiceLinks';
 import { parseFormula } from '../tools/parseFormula';
-import { writtenSuffixes } from '../tools/writtenAdvantage';
+import { writtenSuffixes } from '../tools/writtenSuffix';
 
 /** Atlas' statblocks, which link and roll their own dice with what they know of the creature. */
 export const STATBLOCK_SURFACES = '.atlas-statblock, .atlas-statblock-fence, .atlas-sb-markdown';

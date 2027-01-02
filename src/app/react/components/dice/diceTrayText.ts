@@ -3,7 +3,7 @@
  * a modifier is written anew (`2d6 + 1d20 − 3`); one the GM typed for itself
  * (`4d6kh3 + 2`) is changed only where a click changes it, and keeps the rest.
  */
-import { changedBeforeSide, writtenSuffixes } from '../../../tools/writtenAdvantage';
+import { changedBeforeSide, writtenSuffixes } from '../../../tools/writtenSuffix';
 import { MINUS, dieCountOf, modifierSuffix, readTray, writeTray, type TrayDie } from './diceTrayPool';
 
 /** The formula as the parser reads it: the tray writes a true minus sign, the parser reads the hyphen. */

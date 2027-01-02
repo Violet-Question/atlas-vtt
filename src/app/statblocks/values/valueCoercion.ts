@@ -16,7 +16,7 @@ import { parsePairText } from './pairValues';
 import { quoted } from './valueText';
 import { NUMBER_SUM, withStandIns } from './fillReferences';
 import { namesReference } from './references';
-import { writtenSuffixes } from '../../tools/writtenAdvantage';
+import { writtenSuffixes } from '../../tools/writtenSuffix';
 
 /** `value: undefined` means the key is cleared. */
 export type CoercionResult =
