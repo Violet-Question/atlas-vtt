@@ -1,4 +1,4 @@
-import { CLOSE, GM_LEVEL, KEEPALIVE_MS, KEEPALIVE_PING, KEEPALIVE_PONG, PART_BYTES, type GmMessage, type SharedScene } from '../../../../src/app/online/protocol/index.ts';
+import { CLOSE, GM_LEVEL, KEEPALIVE_MS, KEEPALIVE_PING, KEEPALIVE_PONG, PART_BYTES, type GmMessage, type PushedWrites, type SharedScene } from '../../../../src/app/online/protocol/index.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Timers } from '../../../../src/app/online/gm/companionTimers.ts';
 import { BATCH_MS, BURST } from '../../../../src/app/online/gm/sendQueue.ts';
@@ -101,13 +101,13 @@ const last = (): FakeSocket => {
   return socket;
 };
 
-function table(): { connection: TableConnection; timers: ReturnType<typeof fakeTimers>; statuses: TableStatus[]; welcomes: number[]; closing: (number | null)[] } {
+function table(waiting?: (pushed?: PushedWrites) => void): { connection: TableConnection; timers: ReturnType<typeof fakeTimers>; statuses: TableStatus[]; welcomes: number[]; closing: (number | null)[] } {
   const timers = fakeTimers();
   const statuses: TableStatus[] = [];
   const welcomes: number[] = [];
   const closing: (number | null)[] = [];
   const connection = new TableConnection('https://relay.example', 'abcdefghijklmnopqrstuvwxyz', 'host-secret-0123456789abcdefABCDEF', {
-    status: (status) => statuses.push(status), welcome: (players) => welcomes.push(players.length), joined: () => undefined, left: () => undefined, message: () => undefined, access: (closesAt) => closing.push(closesAt),
+    ...(waiting && { waiting }), status: (status) => statuses.push(status), welcome: (players) => welcomes.push(players.length), joined: () => undefined, left: () => undefined, message: () => undefined, access: (closesAt) => closing.push(closesAt),
   }, null, timers);
   connection.start();
   return { connection, timers, statuses, welcomes, closing };
@@ -121,6 +121,16 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the GM\'s try to reach the table', () => {
+  it('asks for waiting writes on welcome and passes on a push or word to collect', () => {
+    const heard: (PushedWrites | undefined)[] = [];
+    table((pushed) => heard.push(pushed));
+    last().welcome();
+    const pushed = { player: 'a'.repeat(20), after: 12, writes: [{ seq: 14, edit: { t: 'book-resource', key: 'hp', add: -1, by: '12345678', n: 1 } }] };
+    last().receive(JSON.stringify({ v: 1, t: 'waiting-writes', pushed }));
+    last().receive(JSON.stringify({ v: 1, t: 'waiting-writes' }));
+    expect(heard).toEqual([undefined, pushed, undefined]);
+  });
+
   it('gives up a socket that never opens after 10 s and tries again, where it waited for good', () => {
     expect(OPEN_TIMEOUT_MS).toBe(10_000);
     const { timers, statuses } = table();
@@ -520,6 +530,24 @@ describe('what goes out to players', () => {
     expect(sent.map((frame) => frame.to)).toEqual(['*']);
   });
 
+  it('sends a live message to all that waits as somebody joins to those who were there as it was said, the newest of each', () => {
+    const { connection, timers } = table();
+    const said = (note: string): GmMessage => ({ t: 'scene', scene: { id: note } as unknown as SharedScene });
+    last().welcome([ANA, BEN], true);
+    timers.advance(BATCH_MS);
+    // Goes at once, so what follows waits for the next batch.
+    connection.send({ t: 'scene', scene: null });
+    connection.sendLive(said('older'), 'key', ANA.id);
+    connection.sendLive(said('to all'), 'key');
+    connection.sendLive(said('newer'), 'key', BEN.id);
+    const from = last().sent.length;
+    const cara = 'c'.repeat(20);
+    last().receive(JSON.stringify({ v: 1, t: 'player-joined', id: cara, name: 'Cara' }));
+    timers.advance(BATCH_MS);
+    const sent = sends(from).flatMap((frame) => (frame.t === 'sends' ? (frame as unknown as { sends: { to: string; body: { scene: { id: string } } }[] }).sends : []));
+    expect(sent.map(({ to, body }) => [to, body.scene.id])).toEqual([[ANA.id, 'to all'], [BEN.id, 'newer']]);
+  });
+
   it('is heard as each game message went out, with whom it went to, and not for the live lane', () => {
     const { connection } = table();
     const heard: [string, string][] = [];
@@ -548,5 +576,18 @@ describe('the socket to Atlas\'s relay', () => {
     last().open();
     expect(last().sent).toEqual([JSON.stringify({ v: 1, t: 'hello', role: 'gm', secret: 's'.repeat(43), level: GM_LEVEL })]);
     outbox.stop();
+  });
+});
+
+describe('the end of a table', () => {
+  const frames = (): string[] => last().sent.filter((text) => text !== KEEPALIVE_PING).map((text) => (JSON.parse(text) as { t: string }).t);
+
+  it('tells the relay and stops at once', () => {
+    const { connection, statuses } = table();
+    last().welcome();
+    connection.end();
+    expect(statuses.at(-1)).toBe('stopped');
+    expect(frames()).toEqual(['hello', 'end']);
+    expect(last().closedByGm).toBe(true);
   });
 });

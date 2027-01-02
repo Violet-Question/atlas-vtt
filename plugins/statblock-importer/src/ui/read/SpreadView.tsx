@@ -5,7 +5,7 @@ import type { PageTone } from '../../read/readerTypes';
 import { viewOf, viewPages, viewSlots } from '../../read/spreads';
 import { warmTonedBitmap } from '../common/drawTonedBitmap';
 import { useBookSession, usePageCount } from '../panel/PanelContext';
-import { useSpreadLayerHost } from '../tools/toolHosts';
+import { useSpreadLayerHost, useSpreadMoverHost } from '../tools/toolHosts';
 import { usePages } from './PagesContext';
 import { largestPage, SPINE } from './spreadShape';
 import { pageRenderScale } from './spreadZoom';
@@ -61,8 +61,8 @@ function scaledSize(size: Room, scale: number): Room {
 /**
  * The open spread, or the one page: page slots of one size, the size of the book's largest page at
  * one scale for the whole book, so nothing moves from one view to the next. In a spread the first
- * page stands on the right, as in a book. It zooms within its view and keeps its zoom from view to
- * view; its pages are rendered again at the zoom once it settles, and the views beside it are
+ * page stands on the right, as in a book, or beside the second where the book asks (`spreads.ts`).
+ * It zooms within its view and keeps its zoom from view to view; its pages are rendered again at the zoom once it settles, and the views beside it are
  * rendered ahead at the size that fits. A turn page by page turns a leaf over and sounds as paper
  * (`usePageTurn`). Each tab draws its pages (`renderPage`) with what it shows over them. A new
  * `focusKey` takes the focus to the spread, where the arrow keys and Space turn the pages.
@@ -119,8 +119,8 @@ export function SpreadView({
   const cssScale = fit * viewer.zoom;
   const ratio = area.current?.win.devicePixelRatio ?? 1;
   const ahead = pageRenderScale(fit, ratio, rawLargest);
-  const view = viewOf(viewer.page, viewer.layout);
-  const slots = viewSlots(view, pageCount, viewer.layout);
+  const view = viewOf(viewer.page, viewer);
+  const slots = viewSlots(view, pageCount, viewer);
   const placed: { readonly page: number | null; readonly side: 'single' | 'left' | 'right' }[] = slots.map((page, index) => ({
     page,
     side: !spread ? 'single' : index === 0 ? 'left' : 'right',
@@ -165,6 +165,7 @@ export function SpreadView({
   }, []);
 
   const pan = useSpreadZoom(area, layer, base, room, viewer.zoom, dispatch, warmZoom);
+  useSpreadMoverHost(pan.mover);
   useWheelTurns(area, useCallback((step: number) => dispatch({ type: 'step', step, pageCount }), [dispatch, pageCount]));
   const travel = useRef<{ view: number; at: number; direction: 1 | -1; fast: boolean }>({ view, at: Number.NEGATIVE_INFINITY, direction: 1, fast: false });
   if (travel.current.view !== view) {
@@ -203,7 +204,7 @@ export function SpreadView({
     });
   }, [fast, ahead, view, job.document]);
   usePageTurn(turning, {
-    view: { book: job.document, pageCount, layout: viewer.layout, view, zoom: viewer.zoom, moved: viewer.moved },
+    view: { book: job.document, pageCount, layout: viewer.layout, firstPagePaired: viewer.firstPagePaired, view, zoom: viewer.zoom, moved: viewer.moved },
     geometry: cssScale > 0 ? {
       slotWidth: largest.width * cssScale,
       slotHeight: largest.height * cssScale,
@@ -211,14 +212,14 @@ export function SpreadView({
       pageSize: (page) => scaledSize(croppedPageSize(job.document.pageSize(page), crop), cssScale),
     } : null,
     bitmapOf: (page) => job.document.cachedPageImage(page, null, ahead),
-    marksOf: (page) => pageMarks(job.reader.store.getState(), page, job.document.pageSize(page), viewer.layout, crop),
+    marksOf: (page) => pageMarks(job.reader.store.getState(), page, job.document.pageSize(page), viewer, crop),
     tone,
     crop,
     pageSizeOf: (page) => job.document.pageSize(page),
     artRectsOf: (page) => cachedPageArtRects(job.document, page),
   });
-  const nextPages = viewPages(view + direction, pageCount, viewer.layout);
-  const prevPages = viewPages(view - direction, pageCount, viewer.layout);
+  const nextPages = viewPages(view + direction, pageCount, viewer);
+  const prevPages = viewPages(view - direction, pageCount, viewer);
   const adjacentKey = [...nextPages, ...prevPages].join(',');
   const nextKey = nextPages.join(',');
   usePreload([...nextPages, ...prevPages], ahead, fast ? PRELOAD_DELAY_MS : 0);

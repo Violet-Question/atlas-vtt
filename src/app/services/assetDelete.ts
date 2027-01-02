@@ -13,6 +13,8 @@ import { redrawEncounterThumbnail } from '../encounters/storedEncounterThumbnail
 import { runInBackground } from '../utils/backgroundTask';
 import { normalizeImagePath } from '../utils/pathUtils';
 import { trashVaultItem } from '../utils/trashVaultItem';
+import { tokensDeleted } from './tokenDeletes';
+import { keepLooksOfDeleted } from './tokenLooks/looksOfDeleted';
 
 /** What deleting a set of assets takes from an index, by the one rule the confirmation and the delete share. */
 export interface WhatGoes {
@@ -250,8 +252,14 @@ export async function deleteWhatGoes(
   if (goes.records.length === 0 && collections.length === 0) return null;
   const belongings = await belongingsOfDeleted(app, assetService, goes);
   await save(goes);
+  tokensDeleted(app, goes.asked.flatMap((asset) => asset.type === 'token' ? [asset.id] : []));
   // Saved, the delete has happened: what follows is carried through whatever fails in it. A scene
   // that keeps a placement of trashed art shows the missing-assets notice when it is next opened.
+  try {
+    await keepLooksOfDeleted(app, index, goes);
+  } catch (error) {
+    console.error('[assetDelete] The placements of the deleted tokens could not all keep their look:', error);
+  }
   const folders = collections.map((id) => `${collectionFolderPath(id)}/`);
   try {
     await beforeTrash?.(goes, (path) => belongings.paths.has(path) || folders.some((folder) => path.startsWith(folder)));

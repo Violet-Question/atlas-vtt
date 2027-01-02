@@ -17,12 +17,12 @@ function book(): BookDraft {
   ], CHOICE);
 }
 
-const single = (page: number, shown: string | null = null): ReadingPlace => ({ page, layout: 'single', shown });
+const single = (page: number, shown: string | null = null): ReadingPlace => ({ page, layout: 'single', firstPagePaired: false, shown });
 
 describe('Next statblock', () => {
   it('turns from a page before the first statblock to the first', () => {
     expect(nextStatblock(book(), single(0))).toEqual({ page: 6, statblockId: 'statblock-1' });
-    expect(nextStatblock(book(), { page: 3, layout: 'spread', shown: null })).toEqual({ page: 6, statblockId: 'statblock-1' });
+    expect(nextStatblock(book(), { page: 3, layout: 'spread', firstPagePaired: false, shown: null })).toEqual({ page: 6, statblockId: 'statblock-1' });
   });
 
   it('goes from the statblock shown to the next on its page, then to the next page', () => {
@@ -30,8 +30,9 @@ describe('Next statblock', () => {
     expect(nextStatblock(book(), single(6, 'statblock-2'))).toEqual({ page: 8, statblockId: 'statblock-3' });
   });
 
-  it('counts the first statblock in view as shown where none is asked for, as the strip shows it', () => {
-    expect(nextStatblock(book(), single(6))?.statblockId).toBe('statblock-2');
+  it('is the first in view while none is open, or the one open is on other pages', () => {
+    expect(nextStatblock(book(), single(6))?.statblockId).toBe('statblock-1');
+    expect(nextStatblock(book(), single(8, 'statblock-1'))?.statblockId).toBe('statblock-3');
   });
 
   it('goes round from the last statblock to the first', () => {

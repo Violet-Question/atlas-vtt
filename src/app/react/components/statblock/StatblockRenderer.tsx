@@ -17,7 +17,7 @@ import {
   TextBlock,
 } from './StatblockBlocks';
 import { SavesBlock, SpellsBlock, TraitsBlock } from './StatblockListBlocks';
-import { TokenPortrait } from '../../../packages/components/shared/TokenPortrait';
+import { TokenLookPortrait } from '../../../packages/components/shared/TokenLookPortrait';
 import './statblock.scss';
 
 export interface StatblockRendererProps {
@@ -244,7 +244,9 @@ export function StatblockRenderer({
       >
         <div className="atlas-statblock-body">
           {portrait && (
-            <TokenPortrait className="atlas-sb-portrait" src={portrait.src} alt="" ringColor={portrait.ringColor} showRing={portrait.showRing} />
+            <div className="atlas-sb-portrait">
+              <TokenLookPortrait src={portrait.src} alt="" token={portrait.token} fit="card" depth />
+            </div>
           )}
           {blocks.map((item) => (
             <StatblockBlockView

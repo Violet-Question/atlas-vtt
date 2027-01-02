@@ -1,6 +1,8 @@
 import React from 'react';
+import { LabelTooltip } from '../../../packages/components/primitives/tooltip';
 import { Slider } from '../../../packages/components/primitives/slider';
 import { ToggleSwitch } from '../../../packages/components/primitives/Toggle';
+import { cn } from '../../../../utils/cn';
 
 interface SettingRowProps {
   label: string;
@@ -9,23 +11,33 @@ interface SettingRowProps {
   hint?: string | undefined;
   /** What the hint says in the row's other state: its room is kept, so the row has one size in both. */
   otherHint?: string | undefined;
+  /** Why the control, disabled by the caller, sets nothing right now: greys the row out in place and says so in a tooltip. */
+  disabledReason?: string | undefined;
   children: React.ReactNode;
 }
 
-/** One settings row: name and optional hint on the left, control on the right. */
-export function SettingRow({ label, labelId, hint, otherHint, children }: SettingRowProps): React.ReactElement {
+/** A row's hint, with room for what it says in the row's other state. */
+function Hint({ hint, otherHint }: Pick<SettingRowProps, 'hint' | 'otherHint'>): React.ReactElement | null {
+  if (!hint) return null;
+  if (!otherHint) return <span className="atlas-setting-hint">{hint}</span>;
   return (
-    <div className="atlas-setting-row">
+    <span className="atlas-setting-hints">
+      <span className="atlas-setting-hint">{hint}</span>
+      <span className="atlas-setting-hint" aria-hidden="true">{otherHint}</span>
+    </span>
+  );
+}
+
+/** One settings row: name and optional hint on the left, control on the right. */
+export function SettingRow({ label, labelId, hint, otherHint, disabledReason, children }: SettingRowProps): React.ReactElement {
+  const control = <div className="atlas-setting-row-control">{children}</div>;
+  return (
+    <div className={cn('atlas-setting-row', disabledReason !== undefined && 'atlas-setting-row--off')}>
       <div className="atlas-setting-row-info">
         <span id={labelId} className="atlas-setting-label">{label}</span>
-        {hint && otherHint ? (
-          <span className="atlas-setting-hints">
-            <span className="atlas-setting-hint">{hint}</span>
-            <span className="atlas-setting-hint" aria-hidden="true">{otherHint}</span>
-          </span>
-        ) : hint && <span className="atlas-setting-hint">{hint}</span>}
+        <Hint hint={hint} otherHint={otherHint} />
       </div>
-      <div className="atlas-setting-row-control">{children}</div>
+      {disabledReason === undefined ? control : <LabelTooltip label={disabledReason} side="bottom" describe>{control}</LabelTooltip>}
     </div>
   );
 }
@@ -55,17 +67,19 @@ export function SettingToggleRow({ label, hint, hintOff, value, disabled = false
 interface SettingChoiceRowProps {
   label: string;
   hint?: string | undefined;
+  /** As in `SettingRow`. */
+  otherHint?: string | undefined;
   /** The choice, a `SegmentedControl` as wide as the row. */
   children: React.ReactNode;
 }
 
 /** Name and hint above a full-width choice: for a segmented control whose options would squeeze a hint beside them. */
-export function SettingChoiceRow({ label, hint, children }: SettingChoiceRowProps): React.ReactElement {
+export function SettingChoiceRow({ label, hint, otherHint, children }: SettingChoiceRowProps): React.ReactElement {
   return (
     <div className="atlas-setting-group">
       <div className="atlas-setting-row-info">
         <span className="atlas-setting-label">{label}</span>
-        {hint && <span className="atlas-setting-hint">{hint}</span>}
+        <Hint hint={hint} otherHint={otherHint} />
       </div>
       <div className="atlas-setting-choice">{children}</div>
     </div>

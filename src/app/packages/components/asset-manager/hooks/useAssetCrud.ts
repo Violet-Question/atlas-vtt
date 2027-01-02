@@ -26,14 +26,15 @@ export interface AssetCrudActions extends CollectionTransferActions {
   isTokenCreatorOpen: boolean;
   isEncounterBuilderOpen: boolean;
   isMapCreatorOpen: boolean;
-  editingToken: AnyAsset | null;
+  /** The tokens the token creator edits; none while it creates. */
+  editingTokens: readonly TokenAsset[];
   /** The saved encounter the encounter builder changes; null while it builds a new one. */
   editingEncounter: EncounterAsset | null;
   isCreateSceneModalOpen: boolean;
   createScenePrefill: CreateScenePrefill | null;
   isCreateFolderModalOpen: boolean;
   isMoveModalOpen: boolean;
-  /** The Move or Copy to collection… dialog's errand while it is open (decision #41). */
+  /** The Move or Copy to collection dialog's errand while it is open (decision #41). */
   collectionPick: CollectionPick | null;
   setCollectionPick: (pick: CollectionPick | null) => void;
   moveTargetFolderId: string | null;
@@ -47,7 +48,7 @@ export interface AssetCrudActions extends CollectionTransferActions {
   setIsTokenCreatorOpen: (open: boolean) => void;
   setIsEncounterBuilderOpen: (open: boolean) => void;
   setIsMapCreatorOpen: (open: boolean) => void;
-  setEditingToken: (asset: AnyAsset | null) => void;
+  setEditingTokens: (tokens: readonly TokenAsset[]) => void;
   /** Opens the encounter builder on a saved encounter. */
   editEncounter: (encounter: EncounterAsset) => void;
   /** Closes the encounter builder, whichever encounter it built. */
@@ -106,7 +107,7 @@ export function useAssetCrud(
   const [isTokenCreatorOpen, setIsTokenCreatorOpen] = useState(false);
   const [isEncounterBuilderOpen, setIsEncounterBuilderOpen] = useState(false);
   const [isMapCreatorOpen, setIsMapCreatorOpen] = useState(false);
-  const [editingToken, setEditingToken] = useState<AnyAsset | null>(null);
+  const [editingTokens, setEditingTokens] = useState<readonly TokenAsset[]>([]);
   const [editingEncounter, setEditingEncounter] = useState<EncounterAsset | null>(null);
   const editEncounter = (encounter: EncounterAsset): void => {
     setEditingEncounter(encounter);
@@ -239,12 +240,12 @@ export function useAssetCrud(
   });
 
   return {
-    isTokenCreatorOpen, isEncounterBuilderOpen, isMapCreatorOpen, editingToken, editingEncounter,
+    isTokenCreatorOpen, isEncounterBuilderOpen, isMapCreatorOpen, editingTokens, editingEncounter,
     isCreateSceneModalOpen, createScenePrefill,
     isCreateFolderModalOpen, isMoveModalOpen, collectionPick, setCollectionPick,
     moveTargetFolderId, moveFolderSearch, moveFolderListOpen,
     targetFolderName, settingsModalCollectionId, isCreateCollectionModalOpen, inputModalState,
-    setIsTokenCreatorOpen, setIsEncounterBuilderOpen, setIsMapCreatorOpen, setEditingToken, editEncounter, closeEncounterBuilder,
+    setIsTokenCreatorOpen, setIsEncounterBuilderOpen, setIsMapCreatorOpen, setEditingTokens, editEncounter, closeEncounterBuilder,
     setIsCreateSceneModalOpen, openCreateSceneModalFromMap,
     setIsCreateFolderModalOpen, setIsMoveModalOpen,
     setMoveTargetFolderId, setMoveFolderSearch, setMoveFolderListOpen,
