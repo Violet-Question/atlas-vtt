@@ -47,6 +47,26 @@ const LEVEL_OBJECT_READERS = [
   'src/app/audio/**/*.{ts,tsx}',
   'src/app/api/tokenAccess.ts',
 ];
+/** What players are shown, sent or let hear of a running fight. */
+const PLAYERS_FIGHT_READERS = [
+  'src/app/services/player*.{ts,tsx}',
+  'src/app/services/Player*.{ts,tsx}',
+  'src/app/online/gm/**/*.{ts,tsx}',
+  'src/app/pixi/token-renderer/turnMarker/**/*.{ts,tsx}',
+  'src/app/pixi/token-renderer/DragRuler.ts',
+  'src/app/initiative/movedThisTurn.ts',
+  'src/app/playerMoves/**/*.{ts,tsx}',
+  'src/app/soundDirector/**/*.{ts,tsx}',
+  'src/app/tableMode/**/*.{ts,tsx}',
+];
+/** What may stand around a scene's fight that is not read: asking for the players' picture of it, comparing it with another, handing it on within a scene. */
+const FIGHT_UNREAD = [
+  'CallExpression[callee.name=/^(fightForPlayers|runsForPlayers)$/] > *.arguments',
+  'BinaryExpression[operator=/^[!=]==$/] > *',
+  "Property[key.name='initiative'] > *.value",
+].join(', ');
+/** A combatant's number, and the port that takes players' rolls, have the fight's name too. */
+const NOT_THE_FIGHT = "[object.name='entry'], [object.property.name='ports']";
 const SIGHT_RULES = ['src/app/vision/**/*.{ts,tsx}', 'src/app/pixi/lighting/**/*.{ts,tsx}'];
 const SIGHT_POLICY = 'src/app/vision/tokenSightPolicy.ts';
 
@@ -163,6 +183,67 @@ export const CONVENTIONS = [
     good: ["import { mapTokens } from '../tokens/offMap';\nexport const tokensOf = (state: { objects: { tokens: Record<string, object> } }): object => mapTokens(state.objects);"],
   },
   {
+    name: 'log-to-players',
+    selectors: ["Property[key.name='t'] Literal[value=/^log(-entry)?$/]"],
+    message: 'Tell players of the log through src/app/online/gm/log/logFanout.ts (publishEntry, sendEntry, sendLog), which takes entries as the GM keeps them.',
+    why: 'An entry an older Atlas kept may hold the GM\'s comments, and one sent past that file is sent with them.',
+    files: ['src/app/online/gm/**/*.{ts,tsx}'],
+    owners: ['src/app/online/gm/log/logFanout.ts'],
+    ignores: [TEST_HELPERS],
+    filename: 'src/app/online/gm/example.ts',
+    bad: [
+      "export const told = (entry: object): object => ({ t: 'log-entry', entry });",
+      "export const told = (entries: readonly object[]): object => ({ t: 'log' as const, entries });",
+    ],
+    good: [
+      "export const gone = (id: string): object => ({ t: 'log-remove', id });",
+      "export const isLog = (body: { t: string }): boolean => body.t === 'log-entry';",
+    ],
+  },
+  {
+    name: 'players-fight',
+    // The literal selectors catch `state['initiative']`, the pattern selectors `({ initiative }) =>` and `const { initiative } = state`.
+    selectors: [
+      `MemberExpression:matches([property.name='initiative'], [property.value='initiative']):not(${NOT_THE_FIGHT}):not(${FIGHT_UNREAD})`,
+      "ObjectPattern > Property:matches([key.name='initiative'], [key.value='initiative'])",
+    ],
+    message: 'Read the fight with fightForPlayers(scene), or fightAround(scene, tokenId) for what a token shows of it (src/app/initiative/playersFight.ts).',
+    why: 'While a combatant hidden from the players acts, the fight itself tells that somebody does by any of its parts, and players are shown the turn they saw last instead.',
+    files: PLAYERS_FIGHT_READERS,
+    // The GM's own flashes go by the fight itself.
+    owners: ['src/app/pixi/token-renderer/turnMarker/TurnFlashes.ts'],
+    ignores: [TEST_HELPERS],
+    filename: 'src/app/online/gm/example.ts',
+    bad: [
+      'export const round = (state: { initiative: { round: number } }): number => state.initiative.round;',
+      "export const round = (state: { initiative: { round: number } }): number => state['initiative'].round;",
+      'export const round = (view: { initiative: { round: number } }): number => view.initiative.round;',
+      'export const round = ({ initiative }: { initiative: { round: number } }): number => initiative.round;',
+      'export function round(scene: { initiative: { round: number } }): number {\n  const { initiative } = scene;\n  return initiative.round;\n}',
+      'export function round(scene: { initiative: { round: number } }): number {\n  const fight = scene.initiative;\n  return fight.round;\n}',
+      'export const runs = (store: { getState(): { initiative?: { isActive: boolean } } }): boolean => store.getState().initiative?.isActive === true;',
+      'export const key = (state: { initiative: object }, currentTurnKey: (fight: object) => string): string => currentTurnKey(state.initiative);',
+      'export const key = (store: { getState(): { initiative: object } }, currentTurnKey: (fight: object) => string): string => currentTurnKey(store.getState().initiative);',
+    ],
+    good: [
+      "import { fightForPlayers, type FightParts, type FightScene } from '../../initiative/playersFight';\nexport const round = (state: FightScene & { initiative: FightParts }): number => fightForPlayers(state).round;",
+      "import { runsForPlayers, type FightParts } from '../../initiative/playersFight';\nexport const runs = (state: { initiative?: FightParts }): boolean => runsForPlayers(state.initiative);",
+      'export const same = (state: { initiative: object }, previous: { initiative: object }): boolean => state.initiative === previous.initiative;',
+      'export const sceneOf = <F>(state: { initiative: F; mapPath: string }): { initiative: F } => ({ initiative: state.initiative });',
+      'export const numberOf = (entry: { initiative: number }): number => entry.initiative;',
+    ],
+  },
+  {
+    name: 'token-hud-layer',
+    selectors: ["NewExpression[callee.name='TokenUIRenderer']", "NewExpression[callee.name='HudRoom']"],
+    message: "Show tokens' names, bars and conditions with a TokenHudLayer (src/app/pixi/token-renderer/hud/TokenHudLayer.ts): tell it which tokens the view has and where, and it draws them.",
+    why: "The GM's map, the player window and the online players' page looked different as long as each drew the HUDs by itself; through the one layer they cannot.",
+    owners: ['src/app/pixi/token-renderer/hud/TokenHudLayer.ts'],
+    ignores: [TEST_HELPERS],
+    bad: ["import { TokenUIRenderer } from './TokenUIRenderer';\nexport const hud = new TokenUIRenderer();"],
+    good: ["import { TokenHudLayer, type TokenHudView } from './token-renderer/hud/TokenHudLayer';\nimport { Container } from 'pixi.js';\nexport const huds = (view: TokenHudView): TokenHudLayer => new TokenHudLayer(new Container(), view);"],
+  },
+  {
     name: 'players-hidden-tokens',
     // The literal and pattern selectors catch `token['isHidden']`, `({ isHidden }) =>` and `const { isHidden } = token`.
     selectors: ["MemberExpression[property.name='isHidden']", "MemberExpression[property.value='isHidden']", "ObjectPattern > Property[key.name='isHidden']", "ObjectPattern > Property[key.value='isHidden']"],
@@ -265,11 +346,13 @@ export const CONVENTIONS = [
     selectors: [
       "CallExpression[callee.property.name=/^(process|modify|append)$/]:matches([callee.object.name='vault'], [callee.object.property.name='vault'])",
       "CallExpression[callee.property.name=/^(write|append|process)$/]:matches([callee.object.name='adapter'], [callee.object.property.name='adapter'])",
+      "CallExpression[callee.name='processKept']",
     ],
     message: "Write into a user's note only when the user asks for that write at that moment, and show what Atlas can work out from its own files instead of storing it in notes. A new module that writes vault text is added to this rule's owners in scripts/eslint/conventions.mjs, with the maintainer's agreement.",
     why: "A note belongs to its user: a line Atlas adds by itself lands where they did not choose and stays right only as long as Atlas sees every later change, and the call cannot tell a note from Atlas' own files, so every module that writes vault text is a reviewed owner.",
     owners: [
       // Atlas' own files: scenes, snapshots, records, the library, templates, settings and stores.
+      'src/app/plugin/cutWrites.ts',
       'src/app/services/MapPersistence.ts',
       'src/app/services/sceneFileWriter.ts',
       'src/app/services/collectionScenes.ts',
@@ -299,6 +382,7 @@ export const CONVENTIONS = [
       "import type { App, TFile } from 'obsidian';\nexport const link = (app: App, note: TFile): Promise<void> => app.vault.append(note, '[[Keep.atlasmap]]');",
       "import type { Vault, TFile } from 'obsidian';\nexport const clear = (vault: Vault, note: TFile): Promise<void> => vault.modify(note, '');",
       "import type { App } from 'obsidian';\nexport const save = (app: App): Promise<void> => app.vault.adapter.write('Notes/Keep.md', '');",
+      "import type { App, TFile } from 'obsidian';\nimport { processKept } from '../plugin/cutWrites';\nexport const clear = (app: App, note: TFile): Promise<string> => processKept(app, note, () => '');",
     ],
     good: [
       "import type { App, TFile } from 'obsidian';\nexport const text = (app: App, note: TFile): Promise<string> => app.vault.cachedRead(note);",
@@ -430,12 +514,19 @@ export const CONVENTIONS = [
   },
   {
     name: 'pixi-asset-loads',
-    selectors: ["MemberExpression[object.name='Assets'][property.name='load']"],
-    message: 'Load the asset with loadAsset (src/app/pixi/utils/assetLifecycle.ts).',
-    why: 'An unload of the same URL may still be under way, and a load beside it gets the texture that unload is about to destroy.',
-    owners: ['src/app/pixi/utils/assetLifecycle.ts'],
-    bad: ["import { Assets, type Texture } from 'pixi.js';\nexport const ring = (url: string): Promise<Texture> => Assets.load<Texture>(url);"],
-    good: ["import type { Texture } from 'pixi.js';\nimport { loadAsset } from './pixi/utils/assetLifecycle';\nexport const ring = (url: string): Promise<Texture> => loadAsset<Texture>(url);"],
+    selectors: [
+      "MemberExpression[object.name='Assets'][property.name=/^(load|unload)$/]",
+      "CallExpression[callee.name=/^(loadAsset|unloadAsset)$/]",
+    ],
+    message: 'Hold the picture with holdPicture (src/app/pixi/token-renderer/look/lookPictures.ts) for as long as you draw it, and release the hold after.',
+    why: "PIXI's Assets hands every load of an address the same texture, so whoever unloads it destroys what every other user of that address draws; the holds count the users and unload after the last.",
+    owners: ['src/app/pixi/utils/assetLifecycle.ts', 'src/app/pixi/token-renderer/look/lookPictures.ts'],
+    bad: [
+      "import { Assets, type Texture } from 'pixi.js';\nexport const ring = (url: string): Promise<Texture> => Assets.load<Texture>(url);",
+      "import type { Texture } from 'pixi.js';\nimport { loadAsset } from './pixi/utils/assetLifecycle';\nexport const ring = (url: string): Promise<Texture> => loadAsset<Texture>(url);",
+      "import { unloadAsset } from './pixi/utils/assetLifecycle';\nexport const drop = (url: string): Promise<void> => unloadAsset(url);",
+    ],
+    good: ["import { holdPicture, type PictureHold } from './pixi/token-renderer/look/lookPictures';\nexport const ring = (url: string): PictureHold => holdPicture(url);"],
   },
   {
     name: 'pixi-resource-urls',
@@ -616,16 +707,19 @@ export const CONVENTIONS = [
   {
     name: 'directory-review-styles',
     selectors: [
+      "CallExpression[callee.object.property.name='style'][callee.property.name='setProperty'][arguments.1.type='Literal']",
       "CallExpression[callee.property.name='createEl'][arguments.0.value=/^(style|link)$/]",
       "CallExpression[callee.property.name=/^setCss(Props|Styles)$/] > ObjectExpression.arguments > Property[key.type='Literal']:not([key.value=/^--/])",
     ],
     message: 'Style through a class in the SCSS and pass dynamic values as custom properties (`setCssProps({ \'--atlas-x\': value })`); a shadow root adopts a constructed stylesheet (src/app/ui/overlayScrollbars/OverlayScrollbar.ts).',
     why: "Obsidian's directory review runs an older obsidianmd rule set than this repo's, which reports these even in a shadow root or with a dynamic value, and a release it reports is taken out of the community directory.",
     bad: [
+      "export const hide = (el: HTMLElement | null): void => el?.style.setProperty('--asi-cut-ghost', '0');",
       "export const motion = (root: ShadowRoot, css: string): HTMLStyleElement => root.createEl('style', { text: css });",
       "export const tint = (el: HTMLElement, colour: string): void => el.setCssProps({ 'background-color': colour });",
     ],
     good: [
+      "export const hide = (el: HTMLElement | null): void => el?.setCssProps({ '--asi-cut-ghost': '0' });",
       "export const tint = (el: HTMLElement, colour: string): void => el.setCssProps({ '--atlas-tint': colour });",
       "export const probe = (el: HTMLElement): HTMLElement => el.createEl('span', { cls: 'atlas-look-probe' });",
     ],

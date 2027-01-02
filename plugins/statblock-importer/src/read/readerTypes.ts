@@ -50,6 +50,8 @@ export interface ReaderRecord {
    */
   readonly layout?: PageLayout;
   readonly zen?: boolean;
+  /** In two pages, the first page has the second beside it, as a book printed with art across its first two pages (alone where never chosen). */
+  readonly firstPagePaired?: true;
   /** Per-book reading tone independent of Obsidian's theme ('paper' when absent). */
   readonly tone?: PageTone;
   /** Per-book PDF layer visibility overrides keyed by layer name (only overrides differing from PDF defaults). */
@@ -96,6 +98,13 @@ export interface ReaderPage {
   readonly toPage: Matrix | null;
 }
 
+/** A box of a page, in page points. */
+export interface PagePart {
+  /** Zero-based. */
+  readonly page: number;
+  readonly rect: Rect;
+}
+
 /** A place in a book as a link names it: a page, the height to show it at, and a highlight's box and colour. */
 export interface BookPlace {
   /** Zero-based. */
@@ -107,4 +116,6 @@ export interface BookPlace {
   readonly color: HighlightColor | null;
   /** The height to show in page points, where the place comes from another view of the book rather than a link. */
   readonly pageTop?: number | null;
+  /** The frame of a printed statblock, every part of it in page points: outlined until the user goes on. */
+  readonly frame?: readonly PagePart[];
 }

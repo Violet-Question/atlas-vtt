@@ -1,10 +1,24 @@
 import { GM_FLOOR, LIGHT_CEILING } from '../../../lighting/lightingConstants';
 import { GM_HIDDEN_GLSL, GM_UNSEEN_STRENGTH } from '../../../fog/gmHiddenLook';
 import { BOUNCE_GATHER_GLSL } from './cascadeShaders';
-import { GLSL_VERSION, SRGB_GLSL, TONEMAP_GLSL, TRACE_GLSL, fieldGlsl, traceGlsl } from './glsl';
+import { GLSL_VERSION, TONEMAP_GLSL, TRACE_GLSL, fieldGlsl, traceGlsl } from './glsl';
 import { WALL_PUSH_GLSL, wallPushGlsl } from './wallPushGlsl';
 import { SHOWN_GLSL } from './compositeUpscaleShader';
+import { EXPLORED_POLYGONS_GLSL, EXPLORED_TRACED_GLSL } from './exploredGlsl';
 import { STACK_GLSL } from './stackGlsl';
+
+/** To linear light and back by polynomials, off by less than 2.1e-4 and 7.8e-5: powers cost the most of a pixel here, and each has nine. */
+const FAST_SRGB_GLSL = `
+vec3 toLinear(vec3 c) {
+  vec3 hi = (((-0.0840393 * c + 0.4616000) * c + 0.6013431) * c + 0.0193900) * c + 0.0015640;
+  return mix(c / 12.92, hi, step(0.04045, c));
+}
+vec3 toSrgb(vec3 c) {
+  vec3 cc = clamp(c, 0.0, 1.0);
+  vec3 t = sqrt(sqrt(cc));
+  vec3 hi = (((0.0775635 * t - 0.3248497) * t + 1.1120723) * t + 0.2004953) * t - 0.0652269;
+  return mix(cc * 12.92, hi, step(0.0031308, cc));
+}`;
 
 /** What only the traced picture reads: its wall fields, the traces through them, the faces of walls and the bounce. */
 const TRACED_GLSL = `
@@ -22,58 +36,15 @@ ${WALL_PUSH_GLSL}
 ${wallPushGlsl('uSightField', 'Sight')}
 ${BOUNCE_GATHER_GLSL}`;
 
-const EXPLORED_TRACED_GLSL = `
-// Explored memory is stamped with hard-edged polygons: blur it over a disc of two memory texels,
-// shrunk to the pixel's clearance from the walls that stop sight, so memory never smears across one. 12 Vogel taps,
-// Gaussian in distance. A read takes in the memory texels around it, a diagonal of one at most,
-// so no tap comes nearer than that to a wall. On a large map that is wider than a wall: there a
-// wall's face remembers the floor in front of it, and where walls leave no room for that (on a
-// wall's centre line, in the corner of a junction), the one memory texel the pixel lies in, or
-// nothing where a wall lies between the pixel and that texel's middle.
-float exploredAt(vec2 w) {
-  // The memory's scale is set by the map's longer side, whose texel count rounds least.
-  vec2 size = vec2(textureSize(uExplored, 0));
-  float texel = size.x >= size.y ? uMapSize.x / size.x : uMapSize.y / size.y;
-  float footprint = 1.4143 * texel;
-  if (footprint > uSightFieldParams.y) {
-    w = climbFromWallSight(w, footprint);
-    if (uSightFieldDistance(w) < footprint) {
-      // No room: the one memory texel the pixel lies in, if the way to its middle is clear. A texel
-      // whose middle lies behind a wall was recorded from there, and one whose middle can be
-      // reached lies whole on this side of every wall (a wall is as thick as the texel is wide).
-      vec2 cell = clamp(floor(w / uMapSize * size), vec2(0.0), size - 1.0);
-      return sightReaches(w, (cell + 0.5) / size * uMapSize) ? texelFetch(uExplored, ivec2(cell), 0).r : 0.0;
-    }
-  }
-  float r = min(2.0 * texel, min(sightClearance(w), uSightFieldDistance(w) - footprint));
-  float sum = textureLod(uExplored, clamp(w / uMapSize, 0.0, 1.0), 0.0).r;
-  if (r < 0.25 * texel) return sum;
-  float weights = 1.0;
-  for (int i = 0; i < 12; i++) {
-    float t = sqrt((float(i) + 0.5) / 12.0);
-    float a = float(i) * 2.39996323;
-    float k = exp(-2.0 * t * t);
-    sum += k * textureLod(uExplored, clamp((w + vec2(cos(a), sin(a)) * t * r) / uMapSize, 0.0, 1.0), 0.0).r;
-    weights += k;
-  }
-  return sum / weights;
-}`;
-
-// The polygon picture has no wall field: the memory is read as it was stamped, through one
-// bilinear read, which carries it at most a memory texel past the line a stamp ended on.
-const EXPLORED_POLYGONS_GLSL = `
-float exploredAt(vec2 w) {
-  return textureLod(uExplored, clamp(w / uMapSize, 0.0, 1.0), 0.0).r;
-}`;
-
 const TRACED_BOUNCE_GLSL = `
+  float fieldDist = uFieldDistance(world);
   // Without bounce (the lighting quality's choice) no probe is read or traced to.
   bool bounces = uBounceGain > 0.0;
-  vec3 bounce = bounces ? bounceAt(world) : vec3(0.0);
+  vec3 bounce = bounces ? bounceAt(world, fieldDist - uFieldParams.y) : vec3(0.0);
   // Tiles end at the capsule: from its core to the band a wall's face takes the light (direct
   // and bounce alike) of the floor in front of it, on its own side, then blends back to its own
   // over a texel, where its own is fully lit (blending earlier left a dark line along walls).
-  float d = wallDistance(world);
+  float d = fieldDist + uFieldParams.x;
   float front = clamp((d - uCore) / uPixelWorld + 0.5, 0.0, 1.0) * (1.0 - smoothstep(uBand, uBand + uTexel, d));`;
 
 const TRACED_ZONE_READ_GLSL = `
@@ -249,7 +220,7 @@ uniform float uLevelIndex;
 uniform float uShownOut;
 ${STACK_GLSL}
 ${traced ? TRACED_GLSL : ''}
-${SRGB_GLSL}
+${FAST_SRGB_GLSL}
 ${TONEMAP_GLSL}
 ${SHOWN_GLSL}
 
@@ -323,15 +294,55 @@ vec3 litAsBright(vec3 albedo, vec4 lamps, vec3 bounce, vec3 ambient) {
 void main() {
   vec2 screen = vTextureCoord * uInputSize.xy + uAreaOrigin;
   vec2 world = (uScreenToWorld * vec3(screen, 1.0)).xy;
-  vec4 back = textureLod(uBackTexture, vTextureCoord, 0.0);
   int shownLevel = stackAt(world);
   // A hole in the viewed level: its map and grid were erased there, and what is left is its tokens.
   bool hole = uLevelIndex < 0.5 && shownLevel != 0;
   // A level below sees nothing of itself where the stack does not show it.
   float gate = uLevelIndex > 0.5 && shownLevel != int(uLevelIndex + 0.5) ? 0.0 : 1.0;
+  // When all is seen, SightMeshes draws nothing so uTexture is empty everywhere.
+  vec4 sight = uAllSeen > 0.5 ? vec4(0.0) : sightHere() * gate;
+  // Senses: what is perceived without light is seen too.
+  float seen = max(uAllSeen * gate, max(sight.r, max(sight.g, sight.b)));
+  float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  // Unseen pixels in the players' view show only memory: skip light map, bounce, wall faces, darkness and tonemapping.
+  if (uMode > 0.5 && seen <= 0.0 && !(uGrid > 0.5 && uAllSeen > 0.5)) {
+    float explored = uMemory > 0.5 ? exploredAt(world) : 0.0;
+    if (explored <= 0.0 && !hole && uGrid <= 0.5) {
+      vec3 shown = toSrgb(max(uUnexplored, 0.0));
+      finalColor = vec4(shown + dither, uShownOut > 0.0 ? shownEncoded(0.0) : 1.0);
+      return;
+    }
+    vec4 back = textureLod(uBackTexture, vTextureCoord, 0.0);
+    float grid = uGrid > 0.5 && !hole ? clamp(1.0 - back.a, 0.0, 1.0) : 0.0;
+    vec3 drawn = uGrid > 0.5 || hole ? min(back.rgb / max(back.a, 1.0 / 255.0), 1.0) : back.rgb;
+    float grey = dot(toLinear(drawn), LUMA);
+    vec3 remembered = vec3(grey) * MEMORY_SHOWN * uExploredTint;
+    vec3 color = max(mix(uUnexplored, remembered, explored), 0.0);
+    float shownHere = explored * MEMORY_SHOWN;
+    vec3 shown = toSrgb(color);
+    if (grid > 0.0) {
+      vec3 ambientGiven = uAmbient;
+      if (uGrid > 1.5 && uHasZones > 0.5) {
+        vec4 zone = vec4(0.0);
+        vec4 zoneLifted = vec4(0.0);
+${traced ? TRACED_ZONE_READ_GLSL : POLYGON_ZONE_READ_GLSL}
+        ambientGiven = zone.rgb + uAmbient * (1.0 - zone.a);
+      }
+      vec3 ink = uGrid > 1.5 && dot(ambientGiven, LUMA) < GRID_DARK_AMBIENT ? vec3(1.0) : uGridColor;
+      shown = mix(shown, ink, grid * clamp(explored, 0.0, 1.0));
+    }
+    if (hole) {
+      vec3 under = belowAt(shownLevel, world, toSrgb(uUnexplored));
+      shown = mix(under, shown, clamp(back.a, 0.0, 1.0));
+      shownHere = min(shownHere, dot(shown, LUMA));
+    }
+    finalColor = vec4(shown + dither, uShownOut > 0.0 ? shownEncoded(shownHere) : 1.0);
+    return;
+  }
+  vec4 back = textureLod(uBackTexture, vTextureCoord, 0.0);
   // A marked grid erased the alpha beneath it, premultiplied: what is left of the scene there is its colour scaled by the alpha.
   float grid = uGrid > 0.5 && !hole ? clamp(1.0 - back.a, 0.0, 1.0) : 0.0;
-  vec3 drawn = uGrid > 0.5 || hole ? back.rgb / max(back.a, 1.0 / 255.0) : back.rgb;
+  vec3 drawn = uGrid > 0.5 || hole ? min(back.rgb / max(back.a, 1.0 / 255.0), 1.0) : back.rgb;
   vec3 albedo = toLinear(drawn);
   // rgb: the lights' light; alpha: its luminance had every light its bright level here.
   vec4 lamps = textureLod(uLightMap, world / uLightWorld, 0.0);
@@ -366,9 +377,6 @@ ${traced ? TRACED_FACES_GLSL : ''}
   }
   vec3 ambient = ambientGiven * lightLeft;
   bounce *= lightLeft;
-  vec4 sight = sightHere() * gate;
-  // Senses: what is perceived without light is seen too.
-  float seen = max(uAllSeen * gate, max(sight.r, max(sight.g, sight.b)));
   vec3 direct = lamps.rgb;
   vec3 light = ambient + (direct + bounce * uBounceGain) * uExposure;
   float level = dot(light, LUMA);
@@ -389,67 +397,83 @@ ${traced ? TRACED_FACES_GLSL : ''}
   // Senses in magical darkness: only one that sees there perceives it (green of the darkness
   // map), at the level it sees there instead of the level of its look in the dark.
   float sensed = 1.0;
-  float greyGain = 1.0;
-  float colourGain = 1.0;
-  if (dark.r > 0.0) {
-    float levelIn = mix(uDarkLevels.x, uDarkLevels.y, clamp(dark.g * 2.0 - 1.0, 0.0, 1.0));
-    sensed = mix(1.0, clamp(dark.g * 2.0, 0.0, 1.0), dark.r);
-    greyGain = mix(1.0, levelIn / uGreyLevel, dark.r);
-    colourGain = mix(1.0, levelIn / max(uColourLevel, 1e-4), dark.r);
+  vec3 visible = lit;
+  if (sight.g > 0.0 || sight.b > 0.0) {
+    float greyGain = 1.0;
+    float colourGain = 1.0;
+    if (dark.r > 0.0) {
+      float levelIn = mix(uDarkLevels.x, uDarkLevels.y, clamp(dark.g * 2.0 - 1.0, 0.0, 1.0));
+      sensed = mix(1.0, clamp(dark.g * 2.0, 0.0, 1.0), dark.r);
+      greyGain = mix(1.0, levelIn / uGreyLevel, dark.r);
+      colourGain = mix(1.0, levelIn / max(uColourLevel, 1e-4), dark.r);
+    }
+    if (sight.g > 0.0) {
+      float grey = dot(albedo, LUMA);
+      vec3 darkSight = mix(vec3(grey), albedo, uGreyKeep) * uGreyTint * greyGain;
+      if (uDarkTinted > 0.5) darkSight = tinted(darkSight, uDarkTint);
+      visible = mix(visible, brighter(visible, darkSight), sight.g * sensed);
+    }
+    // Senses: perceived without light, in colour.
+    if (sight.b > 0.0) {
+      visible = mix(visible, brighter(visible, albedo * uColourLevel * colourGain), sight.b * sensed);
+    }
   }
-  float grey = dot(albedo, LUMA);
-  vec3 darkSight = mix(vec3(grey), albedo, uGreyKeep) * uGreyTint * greyGain;
-  if (uDarkTinted > 0.5) darkSight = tinted(darkSight, uDarkTint);
-  vec3 visible = mix(lit, brighter(lit, darkSight), sight.g * sensed);
-  // Senses: perceived without light, in colour.
-  visible = mix(visible, brighter(visible, albedo * uColourLevel * colourGain), sight.b * sensed);
-  // The players' view falls back on memory wherever the party perceives nothing now: out of
-  // sight, and in sight where no light and no sense shows the map (recalls: memory is on and a
-  // token has vision). The memory is read only where it can show: out of sight, or where the
-  // live picture is no brighter than the brightest the memory can be.
-  vec3 remembered = vec3(grey) * MEMORY_SHOWN * uExploredTint;
-  float recalls = uMode > 0.5 && uMemory > 0.5 && uAllSeen < 0.5 ? 1.0 : 0.0;
-  float dimmest = dot(visible, LUMA) - max(dot(uUnexplored, LUMA), dot(remembered, LUMA));
-  float explored = uMode > 0.5 && uMemory > 0.5 && (seen < 1.0 || (recalls > 0.5 && dimmest < 0.0)) ? exploredAt(world) : 0.0;
-  vec3 memory = mix(uUnexplored, remembered, explored);
-  // In sight the memory makes up what the live picture lacks of the memory's own brightness:
-  // nothing where the picture is as bright (lit and sensed places are exactly as the light
-  // shows them), all of it in the dark, and at a light's rim the two add up to the memory's
-  // brightness, so the light fades into the memory beneath it without a darker ring between.
-  float lacking = max(dot(memory - visible, LUMA), 0.0) / max(dot(memory, LUMA), 1e-5);
-  vec3 inSight = visible + memory * (recalls * lacking);
-  // The players see the veil only where the darkness takes something from their picture: ambient
-  // light, a light's light (blue of the darkness map), or what a sense that does not see in it
-  // would show. Over unlit floor and over memory there is none: it would give away where the
-  // darkness is although nothing is swallowed there. Nor for a token looking out from within it:
-  // light counts only where a token looks from outside, a sense only where such a token has one.
-  float lightTaken = max(clamp(dot(ambientGiven, LUMA) * 50.0, 0.0, 1.0), dark.b) * max(uAllSeen, clamp(dark.a * 2.0, 0.0, 1.0));
-  float senseTaken = max(sight.g, sight.b) * (1.0 - clamp(dark.g * 2.0, 0.0, 1.0)) * clamp(dark.a * 2.0 - 1.0, 0.0, 1.0);
-  float taken = max(lightTaken, senseTaken);
-  vec3 player = mix(memory, inSight + uVeil * (dark.r * taken), seen);
-  visible += uVeil * dark.r;
-
-  // The GM always sees the map and every light at full strength: a dim floor screen-blended under
-  // the light. What no token sees takes the look of hidden ground (gmHidden), as shown below.
-  vec3 floorColor = albedo * 0.05;
-  vec3 gmLit = 1.0 - (1.0 - lit) * (1.0 - floorColor);
-  // The GM's floor: the map at a share of its colours as drawn, in the cool grey of low light, and
-  // less of it under magical darkness. It makes up what the light alone lacks of its brightness:
-  // all of it in the dark, nothing where the light shows as much, so a light fades into it without
-  // a darker ring, and what a sense perceives without light shows on top of it.
-  vec3 gmFloor = nightShift(toLinear(drawn * uGmFloor), uPurkinje) * (1.0 - (1.0 - GM_FLOOR_IN_DARKNESS) * dark.r);
-  float floorLight = dot(gmFloor, LUMA);
-  vec3 gmLift = gmFloor * (max(floorLight - dot(gmLit, LUMA), 0.0) / max(floorLight, 1e-5));
-  vec3 gm = mix(gmLit, 1.0 - (1.0 - visible) * (1.0 - floorColor), seen) + gmLift + uGmVeil * dark.r;
-
-  vec3 color = max(uMode > 0.5 ? player : gm, 0.0);
-  // How much of the map shows here, whatever its colour: the light and senses where perceived now, the memory where remembered.
   float liveShown = max(level, max(sight.g, sight.b) * sensed);
-  float memoryShown = explored * MEMORY_SHOWN;
-  float shownHere = uMode > 0.5 ? mix(memoryShown, max(liveShown, recalls * memoryShown), seen) : liveShown;
+  float explored = 0.0;
+  vec3 color;
+  float shownHere;
+  if (uMode > 0.5) {
+    // The players' view falls back on memory wherever the party perceives nothing now: out of
+    // sight, and in sight where no light and no sense shows the map (recalls: memory is on and a
+    // token has vision). The memory is read only where it can show: out of sight, or where the
+    // live picture is no brighter than the brightest the memory can be.
+    vec3 remembered = vec3(dot(albedo, LUMA)) * MEMORY_SHOWN * uExploredTint;
+    float recalls = uMemory > 0.5 && uAllSeen < 0.5 ? 1.0 : 0.0;
+    float dimmest = dot(visible, LUMA) - max(dot(uUnexplored, LUMA), dot(remembered, LUMA));
+    explored = uMemory > 0.5 && (seen < 1.0 || (recalls > 0.5 && dimmest < 0.0)) ? exploredAt(world) : 0.0;
+    vec3 memory = mix(uUnexplored, remembered, explored);
+    // In sight the memory makes up what the live picture lacks of the memory's own brightness:
+    // nothing where the picture is as bright (lit and sensed places are exactly as the light
+    // shows them), all of it in the dark, and at a light's rim the two add up to the memory's
+    // brightness, so the light fades into the memory beneath it without a darker ring between.
+    float lacking = max(dot(memory - visible, LUMA), 0.0) / max(dot(memory, LUMA), 1e-5);
+    vec3 inSight = visible + memory * (recalls * lacking);
+    float taken = 0.0;
+    if (dark.r > 0.0) {
+      // The players see the veil only where the darkness takes something from their picture: ambient
+      // light, a light's light (blue of the darkness map), or what a sense that does not see in it
+      // would show. Over unlit floor and over memory there is none: it would give away where the
+      // darkness is although nothing is swallowed there. Nor for a token looking out from within it:
+      // light counts only where a token looks from outside, a sense only where such a token has one.
+      float lightTaken = max(clamp(dot(ambientGiven, LUMA) * 50.0, 0.0, 1.0), dark.b) * max(uAllSeen, clamp(dark.a * 2.0, 0.0, 1.0));
+      float senseTaken = max(sight.g, sight.b) * (1.0 - clamp(dark.g * 2.0, 0.0, 1.0)) * clamp(dark.a * 2.0 - 1.0, 0.0, 1.0);
+      taken = max(lightTaken, senseTaken);
+    }
+    color = max(mix(memory, inSight + uVeil * (dark.r * taken), seen), 0.0);
+    float memoryShown = explored * MEMORY_SHOWN;
+    shownHere = mix(memoryShown, max(liveShown, recalls * memoryShown), seen);
+  } else {
+    visible += uVeil * dark.r;
+    // The GM always sees the map and every light at full strength: a dim floor screen-blended under
+    // the light. What no token sees takes the look of hidden ground (gmHidden), as shown below.
+    vec3 floorColor = albedo * 0.05;
+    vec3 gmLit = 1.0 - (1.0 - lit) * (1.0 - floorColor);
+    // The GM's floor: the map at a share of its colours as drawn, in the cool grey of low light, and
+    // less of it under magical darkness. Skip its sRGB conversion where gmLit already exceeds its maximum.
+    vec3 gmLift = vec3(0.0);
+    float gmLitLuma = dot(gmLit, LUMA);
+    if (uGmFloor > 0.0 && (uGmFloor > 0.41 || gmLitLuma < 0.14)) {
+      vec3 gmFloor = nightShift(toLinear(drawn * uGmFloor), uPurkinje) * (1.0 - (1.0 - GM_FLOOR_IN_DARKNESS) * dark.r);
+      float floorLight = dot(gmFloor, LUMA);
+      if (floorLight > gmLitLuma) gmLift = gmFloor * ((floorLight - gmLitLuma) / max(floorLight, 1e-5));
+    }
+    vec3 gm = mix(gmLit, 1.0 - (1.0 - visible) * (1.0 - floorColor), seen) + gmLift + uGmVeil * dark.r;
+    color = max(gm, 0.0);
+    shownHere = liveShown;
+  }
   vec3 shown = toSrgb(color);
   // Hidden ground in the GM's view, in the colour shown, as the GM's manual fog draws it
-  if (uMode < 0.5) shown = mix(gmHidden(shown, GM_UNSEEN_STRENGTH), shown, seen);
+  if (uMode < 0.5 && seen < 1.0) shown = mix(gmHidden(shown, GM_UNSEEN_STRENGTH), shown, seen);
   if (grid > 0.0) {
     // The players see the grid where a light or a sense shows them the map, or where they remember it; never over what they have not seen.
     float byLight = max(uAllSeen, sight.r) * smoothstep(0.01, 0.06, level);
@@ -466,7 +490,6 @@ ${traced ? TRACED_FACES_GLSL : ''}
     shown = mix(under, shown, clamp(back.a, 0.0, 1.0));
     shownHere = min(shownHere, dot(shown, LUMA));
   }
-  float dither = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   finalColor = vec4(shown + dither, uShownOut > 0.0 ? shownEncoded(shownHere) : 1.0);
 }`;
 }

@@ -4,6 +4,7 @@ import { levelIn } from './level.ts';
 import { roomKind, type RoomKind } from './roomKind.ts';
 import { type CampaignSeat, parseSeats } from './seat.ts';
 import { isRecord } from './shape.ts';
+import { waitingFrame, type WaitingFrame } from './waitingList.ts';
 
 export * from './closeCodes.ts';
 export * from './identity.ts';
@@ -35,6 +36,12 @@ export const MAX_PLAYER_FRAME = 4 * 1024;
 export const MAX_PLAYERS = 12;
 /** Players who wait for the GM's answer at once. */
 export const MAX_WAITING = 8;
+
+/** The badge of the plan a table hosts under, which its players are told; the plan's own name never reaches them. */
+const TABLE_BADGES = ['free', 'legend', 'mythos', 'founder'] as const;
+export type TableBadge = (typeof TABLE_BADGES)[number];
+
+export const isTableBadge = (value: unknown): value is TableBadge => (TABLE_BADGES as readonly unknown[]).includes(value);
 
 /** A player as the GM knows them: the relay's id and the name they gave, shown as text only. */
 export interface PlayerInfo {
@@ -115,8 +122,11 @@ export type RelayFrame =
    * an older relay names none.
    */
   | { readonly v: 1; readonly t: 'waiting'; readonly wait?: string; readonly id?: string }
-  /** `gmLevel`: what the table's GM serves (`GM_LEVEL`) while one is there; an older relay names none. `clock`: as the GM's. */
-  | { readonly v: 1; readonly t: 'welcome'; readonly role: 'player'; readonly id: string; readonly key: string; readonly gmOnline: boolean; readonly gmLevel?: number; readonly clock?: true }
+  /**
+   * `gmLevel`: what the table's GM serves (`GM_LEVEL`) while one is there; an older relay names none. `clock`: as the GM's.
+   * `badge`: the badge of the table's plan; a room of another kind and an older relay name none.
+   */
+  | { readonly v: 1; readonly t: 'welcome'; readonly role: 'player'; readonly id: string; readonly key: string; readonly gmOnline: boolean; readonly gmLevel?: number; readonly clock?: true; readonly badge?: TableBadge }
   | { readonly v: 1; readonly t: 'player-joined'; readonly id: string; readonly name: string }
   | { readonly v: 1; readonly t: 'player-left'; readonly id: string }
   /** The GM came or went; `level`: what the GM who came serves, named by a relay that knows it. */
@@ -128,6 +138,7 @@ export type RelayFrame =
   | { readonly v: 1; readonly t: 'access'; readonly closesAt: number | null }
   /** The table's answer to a time exchange: the client's `t1` and the table's clock (`t2`), which is one clock for everyone at the table. */
   | { readonly v: 1; readonly t: 'time'; readonly t1: number; readonly t2: number }
+  | WaitingFrame
   /** A game message; `from` names the player on the GM's side, stamped by the relay. */
   | { readonly v: 1; readonly t: 'game'; readonly from?: string; readonly body: unknown };
 
@@ -227,7 +238,11 @@ export function parseRelayFrame(text: string): RelayFrame | null {
         };
       }
       if (value.role === 'player' && typeof value.id === 'string' && typeof value.key === 'string' && typeof value.gmOnline === 'boolean') {
-        return { v: 1, t: 'welcome', role: 'player', id: value.id, key: value.key, gmOnline: value.gmOnline, ...(value.gmLevel !== undefined && { gmLevel: levelIn(value, 'gmLevel') }), ...(value.clock === true && { clock: true as const }) };
+        // A badge this side does not know is left out, as an older relay's welcome names none.
+        return {
+          v: 1, t: 'welcome', role: 'player', id: value.id, key: value.key, gmOnline: value.gmOnline, ...(value.gmLevel !== undefined && { gmLevel: levelIn(value, 'gmLevel') }),
+          ...(value.clock === true && { clock: true as const }), ...(isTableBadge(value.badge) && { badge: value.badge }),
+        };
       }
       return null;
     case 'player-joined': {
@@ -253,6 +268,9 @@ export function parseRelayFrame(text: string): RelayFrame | null {
     case 'gm':
       if (typeof value.online !== 'boolean') return null;
       return value.level === undefined ? { v: 1, t: 'gm', online: value.online } : { v: 1, t: 'gm', online: value.online, level: levelIn(value, 'level') };
+    case 'waiting-writes':
+    case 'waiting-list':
+      return waitingFrame(value.t, value);
     case 'access':
       if (value.closesAt === null) return { v: 1, t: 'access', closesAt: null };
       return typeof value.closesAt === 'number' && Number.isFinite(value.closesAt) ? { v: 1, t: 'access', closesAt: value.closesAt } : null;

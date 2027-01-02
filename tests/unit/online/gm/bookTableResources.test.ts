@@ -1,13 +1,11 @@
-import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseGmMessage, type BookCharacter } from '../../../../src/app/online/protocol/index.ts';
+import { parseGmMessage, writeBase, type BookCharacter } from '../../../../src/app/online/protocol/index.ts';
 import { PartySync } from '../../../../src/app/campaigns/partyValues/PartySync';
 import type { PartyValue } from '../../../../src/app/campaigns/partyValues/partyKeys';
-import type { SceneState } from '../../../../src/app/online/gm/atlasView.ts';
 import { BOOK_BURST } from '../../../../src/app/online/gm/book/BookShare.ts';
 import { BookShelf } from '../../../../src/app/online/gm/book/BookShelf.ts';
 import { app, workspace, type FakeTab } from './fakeTable.ts';
-import { ANA, BEN, BRANNOCH, BRANNOCH_ART, cave, DOOM, MIRA, openTable } from './bookTableHarness.ts';
+import { ANA, BEN, BRANNOCH, BRANNOCH_ART, cave, DOOM, MIRA, openTable, writable } from './bookTableHarness.ts';
 import { advanceSettled as advance } from './settled.ts';
 import type { Heard } from './playerPages.ts';
 
@@ -29,11 +27,6 @@ vi.mock('../../../../src/app/online/gm/atlasLighting.ts', async (original) => ({
 
 const PLAYERS = [{ id: ANA, name: 'Ana' }, { id: BEN, name: 'Ben' }];
 const CAMPAIGN = 'campaign-of-the-cave';
-
-/** Atlas's store writes the scene as Atlas's own middleware would, so the GM's state follows a player's edit. */
-function writable(tab: FakeTab): void {
-  Object.assign(tab.store, { setState: (recipe: (draft: SceneState) => void) => tab.store.set(produce(tab.store.getState(), recipe)) });
-}
 
 /** The character a player's page holds after what it was sent since `from`: the last book's, with the sheets that followed. */
 function character(heard: Heard, player: string): BookCharacter | null | undefined {
@@ -62,7 +55,8 @@ describe('players editing their characters\' resources at a running table', () =
     workspace.presented = null;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await advance(0);
     PartySync.release(app);
     workspace.assets = null;
     vi.useRealTimers();
@@ -73,8 +67,8 @@ describe('players editing their characters\' resources at a running table', () =
     const { online, pages, tab, from } = await openTable(new BookShelf(), PLAYERS);
     writable(tab);
     expect(character(pages.heard(), ANA)?.resources).toEqual([
-      { key: 'hp', name: 'Hit Points', colour: '#cc3333', direction: 'drains', current: 7, max: 12, editable: true, maxEditable: true },
-      { key: 'doom', name: 'Doom Track', colour: '#333333', direction: 'fills', current: DOOM, max: 99999, editable: true, maxEditable: true },
+      { key: 'hp', name: 'Hit Points', colour: '#cc3333', direction: 'drains', current: 7, max: 12, editable: true, maxEditable: true, slot: 0 },
+      { key: 'doom', name: 'Doom Track', colour: '#333333', direction: 'fills', current: DOOM, max: 99999, editable: true, maxEditable: true, slot: 1 },
     ]);
 
     let since = pages.mark();
@@ -103,6 +97,22 @@ describe('players editing their characters\' resources at a running table', () =
     await advance(100);
     expect(hpOf(tab, MIRA)).toEqual({ current: 1, max: 12 });
     expect(hpOf(tab, BRANNOCH)).toEqual({ current: 12, max: 12 });
+    online.stop();
+  });
+
+  it('counts a step once however often it comes, and never for another character than it was pressed for', async () => {
+    const { online, pages, tab, from } = await openTable(new BookShelf(), PLAYERS);
+    writable(tab);
+    const who = character(pages.heard(), ANA)?.who ?? null;
+    const stepped = { t: 'book-resource', key: 'hp', add: -2, by: 'deadbeef', n: 1, on: writeBase(who, null) };
+    from(ANA, stepped);
+    from(ANA, stepped);
+    await advance(100);
+    expect(hpOf(tab, BRANNOCH)).toEqual({ current: 5, max: 12 });
+    from(ANA, { ...stepped, n: 2, on: writeBase('another', null) });
+    await advance(100);
+    expect(hpOf(tab, BRANNOCH)).toEqual({ current: 5, max: 12 });
+    expect((pages.heard()[ANA] ?? []).filter(({ t }) => t === 'book-taken')).toMatchObject([{ n: 1, outcome: 'taken' }, { n: 1, outcome: 'taken' }, { n: 2, outcome: 'both' }]);
     online.stop();
   });
 
@@ -204,9 +214,12 @@ describe('players editing their characters\' resources at a running table', () =
     const since = pages.mark();
     from(ANA, { t: 'book-resource', key: 'hp', current: 40 });
     await advance(100);
-    expect(written).toEqual([[CAMPAIGN, 'lib-brannoch', 'hp', { current: 10, max: 10 }]]);
-    expect(bookKinds(pages.since(since))).toEqual({ [ANA]: ['book-sheet'] });
-    expect(character(pages.since(since), ANA)?.resources).toMatchObject([{ key: 'hp', current: 10 }, { key: 'doom' }]);
+    from(ANA, { t: 'book-resource', key: 'hp', add: -3 });
+    await advance(100);
+    // The campaign here keeps 9 of 10 whatever is written: the step counts from what it keeps
+    expect(written).toEqual([[CAMPAIGN, 'lib-brannoch', 'hp', { current: 10, max: 10 }], [CAMPAIGN, 'lib-brannoch', 'hp', { current: 6, max: 10 }]]);
+    expect(bookKinds(pages.since(since))).toEqual({ [ANA]: ['book-sheet', 'book-sheet'] });
+    expect(character(pages.since(since), ANA)?.resources).toMatchObject([{ key: 'hp', current: 6 }, { key: 'doom' }]);
     online.stop();
   });
 

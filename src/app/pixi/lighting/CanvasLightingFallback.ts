@@ -1,6 +1,8 @@
 import { GM_SIGHT_POLICY, PLAYER_SIGHT_POLICY, sceneHasVision } from '../../vision/tokenSightPolicy';
 import { selectSight } from '../../vision/selectSight';
 import type { Viewport } from 'pixi-viewport';
+import type { LightingQualitySource } from '../../lighting/lightingQuality';
+import { shadeTokensBy } from '../token-renderer/look/depth/sceneLights';
 import type { SceneStore } from '../../lighting/shownTokens';
 import type { ViewAtlasState } from '../../storeFactory';
 import type { WallSegment } from '../../types/wallTypes';
@@ -53,6 +55,8 @@ export interface CanvasLightingDeps {
    * new pixels in a texture the stage already holds, which PIXI does not take for a change.
    */
   requestRender?: () => void;
+  /** The graphics quality, of which tokens still take their shadows. */
+  quality?: LightingQualitySource;
 }
 
 /**
@@ -76,6 +80,7 @@ export class CanvasLightingFallback implements SceneLightingView {
   private readonly darknessReaches = new LightReaches();
   /** The darkness sources of the scene; the fallback has no other light. */
   private reaches: LightReach[] = NO_REACHES;
+  private keys: readonly string[] = [];
   /** What the last update read: a store change that touches none of it works nothing out. */
   private inputs: readonly unknown[] = [];
   /** The walls with their bridges, kept while the drawn walls and the map's size stay, so the sight cache knows them. */
@@ -91,6 +96,7 @@ export class CanvasLightingFallback implements SceneLightingView {
     this.mask.view.visible = shown;
   });
   private readonly unsubscribe: () => void;
+  private readonly unsubscribeShadows: () => void;
 
   constructor(private readonly deps: CanvasLightingDeps) {
     this.mask.view.zIndex = LIGHTING_Z_INDEX;
@@ -98,6 +104,7 @@ export class CanvasLightingFallback implements SceneLightingView {
     this.mask.view.eventMode = 'none';
     deps.viewport.addChild(this.mask.view);
     this.modeLayer = this.playerView;
+    this.unsubscribeShadows = shadeTokensBy(deps.viewport, deps.quality, () => deps.requestRender?.());
     this.unsubscribe = deps.store.subscribe((state) => this.update(state));
     this.update(deps.store.getState());
   }
@@ -106,6 +113,7 @@ export class CanvasLightingFallback implements SceneLightingView {
   currentSight(): Sight { return this.sight; }
   sightIsCurrent(): boolean { return !this.isEnabled() || this.sightBuilt; }
   lightReaches(): LightReach[] { return this.reaches; }
+  lightKeys(): readonly string[] { return this.keys; }
   ambientLight(): AmbientLight { return FULL_DAYLIGHT; }
   refreshBounds(): void {
     this.inputs = [];
@@ -150,6 +158,7 @@ export class CanvasLightingFallback implements SceneLightingView {
     const dark = activeLights(levelObjects(state).lights, tokens, state.lighting.ambient, kept).filter((light) => light.emission.darkness).map((light) => engineLight(light, scale));
     // The same list while there is no darkness, so whoever compares it finds it unchanged.
     this.reaches = dark.length > 0 ? this.darknessReaches.sync(dark, walls) : NO_REACHES;
+    this.keys = dark.map(({ key }) => key);
     const sources = sourcesInDarkness(sightSources(tokens, scale, bounds, rules, GM_SIGHT_POLICY), FULL_DAYLIGHT, this.reaches);
     this.cache.useWalls(walls);
     this.cache.retain(new Set(sources.map(source => source.tokenId)));
@@ -227,6 +236,7 @@ export class CanvasLightingFallback implements SceneLightingView {
 
   destroy(): void {
     this.unsubscribe();
+    this.unsubscribeShadows();
     this.mask.destroy();
   }
 }

@@ -52,11 +52,11 @@ async function templatesOf(source: AtlasSource): Promise<string[]> {
 }
 
 describe('Atlas as the importer meets it', () => {
-  it('is there only with API 0.3 exactly, which the importer is built against', () => {
+  it('is there from API 0.3 on, in every later version that only adds to it, and not before or past the next break', () => {
     expect(atlasOf(undefined)).toBeNull();
     expect(atlasOf('atlas')).toBeNull();
-    for (const version of [{ major: 0, minor: 2 }, { major: 0, minor: 4 }, { major: 1, minor: 3 }, '0.3']) expect(atlasOf({ ...atlasApi(), apiVersion: version })).toBeNull();
-    expect(atlasOf(atlasApi())).not.toBeNull();
+    for (const version of [{ major: 0, minor: 2 }, { major: 2, minor: 0 }, '0.3']) expect(atlasOf({ ...atlasApi(), apiVersion: version })).toBeNull();
+    for (const version of [{ major: 0, minor: 3 }, { major: 0, minor: 4 }, { major: 1, minor: 0 }, { major: 1, minor: 7 }]) expect(atlasOf({ ...atlasApi(), apiVersion: version })?.views).toBeTruthy();
   });
 
   it('is none where Atlas has none of its parts', () => {
@@ -275,16 +275,39 @@ describe('Atlas as the importer meets it', () => {
     const api = atlasApi();
     const tokens = api.libraryTokens as Record<string, unknown>;
     const ring = { opening: { x: 0.5, y: 0.478, radius: 0.323 }, outer: { x: 0.5, y: 0.5, radius: 0.452 } };
-    expect(atlasOf({ ...api, libraryTokens: { ...tokens, ring: () => ring } })?.tokens?.ring).toEqual(ring);
-    const pictured = (picture: unknown): unknown => atlasOf({ ...api, libraryTokens: { ...tokens, ring: () => ({ ...ring, picture }) } })?.tokens?.ring;
+    expect(atlasOf({ ...api, libraryTokens: { ...tokens, ring: () => ring } })?.tokens?.ring()).toEqual(ring);
+    const pictured = (picture: unknown): unknown => atlasOf({ ...api, libraryTokens: { ...tokens, ring: () => ({ ...ring, picture }) } })?.tokens?.ring();
     expect(pictured('data:image/webp;base64,UklGRg==')).toEqual({ ...ring, picture: 'data:image/webp;base64,UklGRg==' });
     expect([pictured(''), pictured(7), pictured(null)]).toEqual([ring, ring, ring]);
-    expect(atlasOf(api)?.tokens?.ring).toEqual(atlasStandIn().api.libraryTokens.ring());
+    expect(atlasOf(api)?.tokens?.ring()).toEqual(atlasStandIn().api.libraryTokens.ring());
     for (const wrong of [() => null, () => ({ opening: ring.opening }), () => ({ ...ring, opening: { ...ring.opening, radius: 0 } }), () => ({ ...ring, outer: { ...ring.outer, x: Number.NaN } }), () => { throw new Error('no ring'); }]) {
       const library = atlasOf({ ...api, libraryTokens: { ...tokens, ring: wrong } });
       expect(library?.tokens).not.toBeNull();
-      expect(library?.tokens?.ring).toBeNull();
+      expect(library?.tokens?.ring()).toBeNull();
     }
+    const older = Object.fromEntries(Object.entries(tokens).filter(([key]) => key !== 'ring'));
+    expect(atlasOf({ ...api, libraryTokens: older })?.tokens?.ring()).toBeNull();
+  });
+
+  it('reads the ring Atlas answers at each read, the user being free to change it, and keeps the last answer\'s object while Atlas answers the same', () => {
+    const api = atlasApi();
+    const tokens = api.libraryTokens as Record<string, unknown>;
+    const iron = { opening: { x: 0.5, y: 0.478, radius: 0.323 }, outer: { x: 0.5, y: 0.5, radius: 0.452 }, picture: 'data:image/webp;base64,aXJvbg==' };
+    const gold = { opening: { x: 0.5, y: 0.45, radius: 0.3 }, outer: { x: 0.5, y: 0.5, radius: 0.48 }, picture: 'data:image/webp;base64,Z29sZA==' };
+    let now: unknown = iron;
+    let asked = 0;
+    const library = atlasOf({ ...api, libraryTokens: { ...tokens, ring: () => { asked++; return structuredClone(now); } } })?.tokens;
+    const first = library?.ring();
+    expect(first).toEqual(iron);
+    expect(library?.ring()).toBe(first);
+    now = gold;
+    const changed = library?.ring();
+    expect(changed).toEqual(gold);
+    now = { ...gold, picture: 'data:image/webp;base64,Z29sZDI=' };
+    expect(library?.ring()).toEqual(now);
+    now = null;
+    expect(library?.ring()).toBeNull();
+    expect(asked).toBe(5);
   });
 
   it('is read once where Atlas announces the API the importer found already, the importer having loaded first', () => {

@@ -57,7 +57,7 @@ describe('the turn banner', () => {
 
   it('names the turn by the name the map shows the GM, with the portrait and the round as a fight starts', () => {
     expect(turnBannerOf(null, order, tokens, { kind: 'gm' })).toEqual({
-      key: turnKey(currentTurn(order)!), round: 1, title: 'Grum', portrait: { imagePath: 'art/ogre.webp', showRing: true, ringColor: undefined },
+      key: turnKey(currentTurn(order)!), round: 1, title: 'Grum', portrait: { id: 'ogre', imagePath: 'art/ogre.webp' },
     });
     expect(turnBannerOf({ key: 'x', round: 1 }, order, tokens, { kind: 'gm' })?.round).toBeNull();
     expect(turnBannerOf({ key: 'x', round: 1 }, { ...order, round: 2 }, tokens, { kind: 'gm' })?.round).toBe(2);
@@ -71,9 +71,9 @@ describe('the turn banner', () => {
     expect(turnBannerOf(null, hidden, tokens, { kind: 'gm' })?.title).toBe('Ghost');
   });
 
-  it('gives players a placeholder for a combatant whose nameplate the GM\'s map does not show', () => {
+  it('gives players the picture alone for a combatant whose nameplate the GM\'s map does not show', () => {
     const players = { kind: 'players', showNames: true, mapShowsNameplates: false } as const;
-    expect(turnBannerOf(null, order, tokens, players)).toMatchObject({ title: 'Unknown Creature', portrait: { imagePath: 'art/ogre.webp' } });
+    expect(turnBannerOf(null, order, tokens, players)).toMatchObject({ title: null, portrait: { imagePath: 'art/ogre.webp' } });
     const own = { ...tokens, ogre: { ...tokens.ogre!, showNameplate: true } };
     expect(turnBannerOf(null, order, own, players)?.title).toBe('ogre card');
   });

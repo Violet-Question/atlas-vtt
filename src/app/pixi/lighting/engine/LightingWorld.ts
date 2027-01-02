@@ -51,6 +51,10 @@ export class LightingWorld {
   private readonly reflections: ReflectionTiles;
   private readonly pacer: GpuPacer;
   private readonly flicker = new LightFlicker();
+  /** How the flames burn in the light map as it is drawn, by their light's key; null while all are drawn steady. */
+  flames: ReadonlyMap<string, FlickerSample> | null = null;
+  /** The lights the light map shows, by their keys: one that is walled in all around has no picture. The same set while they stay. */
+  shown: ReadonlySet<string> = new Set();
   private walls: readonly WallSegment[] | null = null;
   private lights: readonly EngineLight[] = [];
   private albedo: Texture | null = null;
@@ -59,9 +63,13 @@ export class LightingWorld {
   private bounceAll = true;
   /** What the steady light map drew for the last bounce build: the next draws only where that changed. */
   private bounceDrawn: SteadyDrawing | null = null;
+  /** The steady drawing currently held in `lightMap`, or null once flicker overwrote it. */
+  private steadyCurrent: SteadyDrawing | null = null;
   private lastBounce = -Infinity;
   /** When the light map last took its flicker; -Infinity while it holds the steady lights. */
   private lastFlicker = -Infinity;
+  /** Last display clock handed to `animate`, so a moving light draws flickered once instead of steady then flickered. */
+  private lastClock: number | null = null;
   /** The animated lights and how often the light map is redrawn for them, worked out once per list of lights. */
   private flickering: { lights: readonly EngineLight[]; animated: readonly EngineLight[]; slots: number } | null = null;
 
@@ -138,7 +146,14 @@ export class LightingWorld {
     this.lights = lights;
     this.maps.setScene(walls, lights, moved);
     if (tilesChanged || reflectionsChanged || lightsChanged || areasChanged) {
-      this.drawSteady();
+      if (lights.some((light) => light.moving) && this.lastClock !== null && this.animated()) {
+        this.drawLightMap((light) => this.flicker.sample(light.key, light.animation, this.lastClock!));
+        this.steadyCurrent = null;
+        this.lastFlicker = this.lastClock;
+        this.maps.drawDarkness();
+      } else {
+        this.drawSteady();
+      }
       this.bounceDirty = true;
     } else if (pierceChanged && this.darknessMap()) {
       this.maps.drawDarkness();
@@ -161,6 +176,7 @@ export class LightingWorld {
    * moves (`flush`).
    */
   animate(now: number, buildBounce = false, view?: Box): boolean {
+    this.lastClock = now;
     let drew = this.buildTiles(this.pacer);
     const { cascades } = this;
     const waits = !buildBounce && this.pacer.allowance() <= 0;
@@ -170,14 +186,17 @@ export class LightingWorld {
       // The band paces it, so the next build starts as the last ends, without the throttle.
       const moving = !buildBounce && this.lights.some((light) => light.moving);
       const texels = moving ? BOUNCE.movingTexels : Infinity;
+      let steppedBounce = false;
       if (cascades.building) {
         cascades.step(field, texels);
         this.pacer.submitted();
         drew = true;
+        steppedBounce = true;
       }
-      if (!cascades.building && this.bounceDirty && !this.tiles.busy() && (moving || now - this.lastBounce >= BOUNCE.throttleMs)) {
+      // The frame that ends a build does not begin the next as well: that was two bands in one frame.
+      if ((buildBounce || !steppedBounce) && !cascades.building && this.bounceDirty && !this.tiles.busy() && (moving || now - this.lastBounce >= BOUNCE.throttleMs)) {
         // Bounce uses steady intensity, so flicker never rebuilds it.
-        const drawn = this.drawSteady();
+        const drawn = this.steadyCurrent ?? this.drawSteady();
         cascades.begin(this.lightMap, this.albedo, this.bounceAll ? null : changedArea(this.bounceDrawn, drawn));
         this.bounceDrawn = drawn;
         this.bounceAll = false;
@@ -190,6 +209,7 @@ export class LightingWorld {
     }
     if (this.flickerDue(now, view) && this.pacer.allowance() > 0) {
       this.drawLightMap((light) => this.flicker.sample(light.key, light.animation, now));
+      this.steadyCurrent = null;
       this.pacer.submitted();
       this.lastFlicker = now;
       drew = true;
@@ -294,6 +314,7 @@ export class LightingWorld {
 
   private drawSteady(): SteadyDrawing {
     const drawn = this.drawLightMap(() => STEADY);
+    this.steadyCurrent = drawn;
     this.lastFlicker = -Infinity;
     this.maps.drawDarkness();
     return drawn;
@@ -301,7 +322,7 @@ export class LightingWorld {
 
   /** Draws the light map, each light as `sample` has it; what was drawn, by light, in order. */
   private drawLightMap(sample: (light: EngineLight) => FlickerSample): Map<string, DrawnLight | DrawnDarkness> {
-    const tiles = this.tiles.tiles();
+    const [tiles, flames] = [this.tiles.tiles(), new Map<string, FlickerSample>()];
     const drawn = new Map<string, DrawnLight | DrawnDarkness>();
     for (const light of byPriority(this.lights)) {
       if (light.darkness) {
@@ -310,11 +331,14 @@ export class LightingWorld {
       }
       const tile = tiles.get(light.key);
       if (!tile) continue;
-      const { intensity, radiusScale } = sample(light);
+      const flame = sample(light);
+      if (flame !== STEADY) flames.set(light.key, flame);
       // Flicker breathes the bright radius only: where a light ends is where the rules end it.
-      drawn.set(light.key, { tile, bright: light.bright * radiusScale, dim: light.dim, color: light.color, intensity: light.intensity * intensity, cone: light.cone, edge: light.edge, inner: light.inner, reflection: this.reflections.get(light.key) });
+      drawn.set(light.key, { tile, bright: light.bright * flame.radiusScale, dim: light.dim, color: light.color, intensity: light.intensity * flame.intensity, cone: light.cone, edge: light.edge, inner: light.inner, reflection: this.reflections.get(light.key) });
     }
     this.lightMap.draw([...drawn.values()]);
+    this.flames = flames.size > 0 ? flames : null;
+    if (drawn.size !== this.shown.size || [...drawn.keys()].some((key) => !this.shown.has(key))) this.shown = new Set(drawn.keys());
     return drawn;
   }
 }
