@@ -98,8 +98,10 @@ in vec2 vWorld;
 uniform vec4 uRect;
 uniform float uIsArea;
 uniform vec2 uTileOrigin;
+uniform vec2 uTileTexels;
 uniform float uHasReflection;
 uniform vec2 uReflectOrigin;
+uniform vec2 uReflectTexels;
 uniform float uReflectLevel;
 uniform float uReflectLift;
 uniform sampler2D uTile;
@@ -109,22 +111,25 @@ out vec4 finalColor;
 ${LIGHT_FALLOFF_GLSL}
 void main() {
   ivec2 texel = ivec2(floor((vWorld - uTileOrigin) / uTexel));
-  bool inTile = all(greaterThanEqual(texel, ivec2(0))) && all(lessThan(texel, textureSize(uTile, 0)));
+  bool inTile = all(greaterThanEqual(texel, ivec2(0))) && all(lessThan(texel, ivec2(uTileTexels)));
   float spill = 0.0;
   if (uHasReflection > 0.5) {
     ivec2 bounced = ivec2(floor((vWorld - uReflectOrigin) / uTexel));
-    if (all(greaterThanEqual(bounced, ivec2(0))) && all(lessThan(bounced, textureSize(uReflection, 0)))) spill = uIntensity * uReflectLevel * texelFetch(uReflection, bounced, 0).r;
+    if (all(greaterThanEqual(bounced, ivec2(0))) && all(lessThan(bounced, ivec2(uReflectTexels)))) spill = uIntensity * uReflectLevel * texelFetch(uReflection, bounced, 0).r;
   }
   if (!inTile && spill <= 0.0) discard;
   float direct = 0.0;
   float atBright = 1.0;
   if (inTile) {
     float d = uIsArea > 0.5 ? max(texelFetch(uDistance, texel, 0).r, 0.0) : distance(vWorld, uLight);
-    vec2 light = lightAt(d);
-    atBright = light.y;
-    direct = light.x * texelFetch(uTile, texel, 0).r;
-    if (uCone.z < 3.14159) direct *= inCone(vWorld - uLight, d);
+    if (d < uDim) {
+      vec2 light = lightAt(d);
+      atBright = light.y;
+      direct = light.x * texelFetch(uTile, texel, 0).r;
+      if (uCone.z < 3.14159) direct *= inCone(vWorld - uLight, d);
+    }
   }
+  if (direct <= 0.0 && spill <= 0.0) discard;
   // The reflection fills the shadows: where the light itself is brighter, it is the light.
   float shown = max(direct, spill);
   finalColor = vec4(uLightColor * shown, dot(uLightColor, LUMA) * max(direct * atBright, spill * uReflectLift));

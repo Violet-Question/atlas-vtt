@@ -1,7 +1,7 @@
 import { ASSET_CAPS, AUDIO_MIME_TYPE, type AssetRef } from '../../protocol/index.ts';
 import type { LiveSegments } from '../sound/liveSegments.ts';
 import { TESSERA_SPEC } from '../../../pixi/mosaicCanvas/pyramid';
-import { ASSET_USES, pyramidRank, type AssetStoring, type AssetUse, type FloorMaps, type MapStanding } from './assetUses.ts';
+import { ASSET_USES, pyramidRank, type AssetStoring, type AssetUse, type FloorMaps, type MapStanding, type PlayOrder } from './assetUses.ts';
 import type { FileHashes, FileStat } from './fileHashes.ts';
 import { headerPyramid } from './pyramidPlan.ts';
 import type { PyramidPublishing } from './pyramidPublishing.ts';
@@ -27,6 +27,10 @@ export interface AssetRefsDeps {
   readonly pyramids?: Pick<PyramidPublishing, 'drawable' | 'make'> | undefined;
   /** Notes an asset; its id, or undefined where the store will not keep it. */
   register(asset: Registration): Promise<string | undefined>;
+  /** The id an asset of `key` has in the store; undefined where it can have none now. */
+  idOf(key: string): Promise<string | undefined>;
+  /** What plays, by id: it goes up in that order. */
+  playOrder?(order: PlayOrder): void;
   /** Players hold a reference no more. */
   release(ref: AssetRef): void;
   /** Whether the store takes no pyramids (a relay without them): maps then go as images. */
@@ -43,7 +47,8 @@ export interface AssetRefsDeps {
 export const segmentsKey = (key: string, codecVersion: number): string => `${key}/segments/${codecVersion}`;
 
 /** A pyramid's id is worked out of the image's hash with its tile spec, so it is never the id of the image itself. */
-export const pyramidKey = (hash: string, spec: number): string => `${hash}/tiles/${spec}`;
+export const pyramidKey = (hash: string, spec: number, correctedOrientation = false): string =>
+  `${hash}/tiles/${spec}${correctedOrientation ? '/oriented' : ''}`;
 
 /** The references players are handed (`AssetStoring`), and the assets of the scenes open beside the presented one. */
 export class AssetRefs implements AssetStoring {
@@ -76,6 +81,15 @@ export class AssetRefs implements AssetStoring {
   async copyRef(copy: Pick<AssetRef, 'hash' | 'size' | 'mime'>, read: () => Promise<Uint8Array<ArrayBuffer> | null>, use: AssetUse, handed: boolean): Promise<AssetRef | null> {
     const id = await this.deps.register({ key: copy.hash, ...copy, use, source: { read }, handed });
     return id === undefined ? null : { ...copy, id };
+  }
+
+  /** The id a long sound's segments have, before anything of it is read or offered. */
+  async segmentsId(key: string, codecVersion: number): Promise<string | null> {
+    return (await this.deps.idOf(segmentsKey(key, codecVersion))) ?? null;
+  }
+
+  playOrder(order: PlayOrder): void {
+    this.deps.playOrder?.(order);
   }
 
   /**
@@ -133,10 +147,11 @@ export class AssetRefs implements AssetStoring {
   private async pyramid(hash: string, bytes: Uint8Array<ArrayBuffer>, mime: string, path: string, handed: boolean, offFloor?: MapStanding): Promise<AssetRef | undefined> {
     const { pyramids } = this.deps;
     if (pyramids === undefined || this.deps.tilesRefused() || !pyramids.drawable(hash)) return undefined;
-    const shape = await headerPyramid(bytes);
-    if (shape === null) return undefined;
-    const pyramid = pyramids.make(hash, path, shape, offFloor);
-    const id = await this.deps.register({ key: pyramidKey(hash, TESSERA_SPEC), hash, size: pyramid.bytes, mime, use: { kind: 'tiles', rank: pyramidRank(offFloor ?? 'presented', false) }, source: { pyramid }, handed });
+    const header = await headerPyramid(bytes);
+    if (header === null) return undefined;
+    const pyramid = pyramids.make(hash, path, header.shape, offFloor);
+    const key = pyramidKey(hash, TESSERA_SPEC, header.correctedOrientation);
+    const id = await this.deps.register({ key, hash, size: pyramid.bytes, mime, use: { kind: 'tiles', rank: pyramidRank(offFloor ?? 'presented', false) }, source: { pyramid }, handed });
     return id === undefined ? undefined : { hash, size: pyramid.bytes, mime, id, tiles: true };
   }
 }

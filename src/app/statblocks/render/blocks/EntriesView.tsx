@@ -3,8 +3,10 @@ import type { EntriesBlock, EntryShape, FieldValue } from '../../model/templateT
 import { keyedEntryItems } from '../../values/entryKeys';
 import { readField } from '../../values/fieldValues';
 import { EntryExtra, entryExtras, entryName, entryText } from '../../values/entryValues';
+import { entryCounter } from '../../values/entryCounters';
 import { singular } from '../../values/entryNoun';
 import { valueText } from '../../values/valueText';
+import { CounterMarks } from '../shared/CountersGrid';
 import { EntryLine } from '../shared/EntryLine';
 import { InlineText } from '../shared/InlineText';
 import { useSheet } from '../sheetContext';
@@ -28,6 +30,20 @@ function EntryExtras({ extras }: { extras: EntryExtra[] }): React.JSX.Element | 
             <InlineText text={valueText(extra.value)} app={app} sourcePath={sourcePath} dice />
           </span>
         ))}
+      </span>{' '}
+    </>
+  );
+}
+
+/** The uses an ability carries itself ("Action Surge ◆◇"). */
+function EntryUses({ block, item, itemKey, shape }: { block: EntriesBlock; item: FieldValue; itemKey: string; shape: EntryShape | undefined }): React.JSX.Element | null {
+  const editing = useContext(ValueEditingContext);
+  const row = entryCounter(item, shape);
+  if (row === null) return null;
+  return (
+    <>
+      <span className="atlas-sb-entry-uses">
+        {editing?.entryUses ? editing.entryUses(block, itemKey, row) : <CounterMarks row={row} index={0} controls={undefined} />}
       </span>{' '}
     </>
   );
@@ -83,7 +99,12 @@ export function EntriesView({ block, display }: BlockViewProps<EntriesBlock>): R
               nameStyle={block.nameStyle ?? 'run-in'}
               entriesBeforeName={<EntryExtras extras={extrasBeforeName} />}
               entriesAfterName={<EntryExtras extras={extrasAfterName} />}
-              entriesAfterDescription={<EntryExtras extras={extrasAfterDescription} />}
+              entriesAfterDescription={
+                <>
+                  <EntryExtras extras={extrasAfterDescription} />
+                  <EntryUses block={block} item={item} itemKey={key} shape={shape} />
+                </>
+              }
             />
           );
           return <React.Fragment key={key}>{editing?.entry ? editing.entry(block, { item, key, index, shown }, line) : line}</React.Fragment>;

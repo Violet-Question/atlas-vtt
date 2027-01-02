@@ -9,6 +9,12 @@ import { t, tPointer } from '../../../../i18n';
 interface CreatorPreviewPaneProps {
   mode: CreatorMode;
   previews: ReturnType<typeof useTokenPreviews>;
+  /** The formats it takes, named where nothing is added yet. */
+  formats: string;
+  /** The cards can be taken out of the creator. */
+  removes: boolean;
+  /** An edited token's one card has the pane to itself. */
+  alone?: boolean;
   /** Saving: the previews stay in view and take no input. */
   inert: boolean;
   /** Which previews are still to be saved is not known yet: none is shown until it is. */
@@ -16,7 +22,7 @@ interface CreatorPreviewPaneProps {
 }
 
 /** The creator's previews, or what to add while it holds none. */
-export function CreatorPreviewPane({ mode, previews, inert, settling }: CreatorPreviewPaneProps): React.JSX.Element {
+export function CreatorPreviewPane({ mode, previews, formats, removes, alone = false, inert, settling }: CreatorPreviewPaneProps): React.JSX.Element {
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const count = previews.previews.length;
   return (
@@ -26,6 +32,7 @@ export function CreatorPreviewPane({ mode, previews, inert, settling }: CreatorP
           <div className="atlas-token-creator__empty-icon"><ImageIcon /></div>
           <h3>{t(`creator.${mode}.none`)}</h3>
           <p>{tPointer('creator.emptyHint')}</p>
+          <p className="atlas-token-creator__formats">{formats}</p>
         </div>
       ) : (
         <PreviewGrid
@@ -34,7 +41,8 @@ export function CreatorPreviewPane({ mode, previews, inert, settling }: CreatorP
           scrollElement={pane}
           onChange={previews.update}
           onToggleSelected={previews.toggleSelected}
-          onRemove={previews.remove}
+          onRemove={removes ? previews.remove : undefined}
+          alone={alone}
         />
       )}
     </div>

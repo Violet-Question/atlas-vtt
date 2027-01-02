@@ -1,10 +1,10 @@
 import {
-  ALL_PLAYERS, FINAL_CLOSE_CODES, PROTOCOL_VERSION, type CampaignSeat, type ConnectionStats, type GmMessage, type PlayerInfo, type YourCodeMessage,
+  ALL_PLAYERS, MAX_GM_FRAME, FINAL_CLOSE_CODES, PROTOCOL_VERSION, type CampaignSeat, type ConnectionStats, type GmMessage, type PlayerInfo, type PushedWrites, type YourCodeMessage,
 } from '../../../../src/app/online/protocol/index.ts';
-import { messageParts } from '../../../../src/app/online/gm/assetServe.ts';
+import { messageWriter } from '../../../../src/app/online/gm/assetServe.ts';
 import type { CreatedTable } from '../../../../src/app/online/gm/createdTable.ts';
 import type { GateFrame } from '../../../../src/app/online/gm/joinGate.ts';
-import { SendQueue, type QueueSocket } from '../../../../src/app/online/gm/sendQueue.ts';
+import { sendFrame, SendQueue, type QueueSocket } from '../../../../src/app/online/gm/sendQueue.ts';
 import type { GateEvents, TableEvents, TableStatus } from '../../../../src/app/online/gm/TableConnection.ts';
 import type { OpenOutbox, TableOutbox } from '../../../../src/app/online/gm/tableOutbox.ts';
 import { WorkerTimers } from '../../../../src/app/utils/workerTimers';
@@ -77,6 +77,7 @@ export class RelayOutbox implements TableOutbox {
   private readonly queue = new SendQueue(new WorkerTimers());
   private readonly parts = new PartJoiner();
   private partIds = 0;
+  private readonly write = messageWriter(() => (this.partIds += 1).toString(16).padStart(12, '0'));
 
   constructor(readonly table: CreatedTable, private readonly events: TableEvents, private readonly gate: GateEvents | null, private readonly pages: PlayerPages) {}
 
@@ -122,18 +123,19 @@ export class RelayOutbox implements TableOutbox {
 
   send(body: GmMessage, to: string = ALL_PLAYERS): void {
     if (this.isGone(to)) return;
-    const parts = messageParts(body, () => (this.partIds += 1).toString(16).padStart(12, '0'));
-    for (const part of parts) {
-      const entry = JSON.stringify({ to, body: part });
-      this.queue.push(frame({ t: 'send', to, body: part }), to, entry);
-      if (parts.length === 1) this.onSent?.(entry, to);
-    }
-    if (parts.length > 1) this.onSent?.(JSON.stringify(body), to);
+    const { entries, text, isBook, key } = this.write(body, to);
+    if (isBook) this.queue.pushBook(entries, to, key);
+    else for (const entry of entries) this.queue.push(sendFrame(entry), to, entry);
+    if (entries.length > 0) this.onSent?.(text, to);
   }
 
   sendLive(body: GmMessage, key: string, to: string = ALL_PLAYERS): void {
     if (this.isGone(to)) return;
     this.queue.pushLive(`${to}\n${key}`, frame({ t: 'send', to, body }), to, JSON.stringify({ to, body }));
+  }
+
+  hurry(): void {
+    this.queue.hurry();
   }
 
   sendCode(message: YourCodeMessage, to: string): void {
@@ -181,10 +183,17 @@ export class RelayOutbox implements TableOutbox {
     this.events.access(null);
     this.gate?.welcomed(welcome.waiting ?? []);
     this.events.welcome(players);
+    this.events.waiting?.();
+  }
+
+  /** The relay says that something waits for the table's players (`waiting-writes`). */
+  waitingEdits(pushed?: PushedWrites): void {
+    this.events.waiting?.(pushed);
   }
 
   /** A player's page connects. */
   join(player: PlayerInfo): void {
+    if (!this.players.has(player.id)) this.queue.joined(this.players);
     this.players.add(player.id);
     this.pages.join(player.id);
     this.events.joined(player);
@@ -246,6 +255,8 @@ export class RelayOutbox implements TableOutbox {
 
   /** A frame reaches the relay. */
   private hear(text: string): void {
+    // The relay cuts a GM off for it.
+    if (text.length > MAX_GM_FRAME) throw new Error(`a frame of ${text.length} characters`);
     const heard = JSON.parse(text) as Frame;
     if (heard.t === 'sends') for (const entry of heard.sends) this.hand(entry);
     else if (heard.t === 'send') this.hand(heard);

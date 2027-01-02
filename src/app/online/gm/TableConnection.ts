@@ -1,11 +1,11 @@
 import {
-  ALL_PLAYERS, FINAL_CLOSE_CODES, GM_LEVEL, KEEPALIVE_PONG, PROTOCOL_VERSION, parseRelayFrame, type CampaignSeat, type ConnectionStats, type GmMessage, type PlayerInfo, type YourCodeMessage,
+  ALL_PLAYERS, FINAL_CLOSE_CODES, GM_LEVEL, KEEPALIVE_PONG, PROTOCOL_VERSION, parseRelayFrame, type CampaignSeat, type ConnectionStats, type GmMessage, type PlayerInfo, type PushedWrites, type YourCodeMessage,
 } from '../protocol/index.ts';
 import { randomHex } from '../../utils/randomHex';
-import { messageParts } from './assetServe.ts';
+import { messageWriter } from './assetServe.ts';
 import { companionTimers, type Timers } from './companionTimers.ts';
 import type { GateFrame } from './joinGate.ts';
-import { SendQueue } from './sendQueue.ts';
+import { liveKey, SendQueue, sendFrame } from './sendQueue.ts';
 import { Deadline, OPEN_TIMEOUT_MS, Pulse, WELCOME_TIMEOUT_MS } from './socketWatch.ts';
 
 export type TableStatus = 'connecting' | 'online' | 'stopped' | 'refused';
@@ -23,6 +23,8 @@ export interface TableEvents {
   time?(t1: number, t2: number): void;
   /** A frame of the relay came, the keep-alive's answer among them: the relay holds the connection now. */
   heard?(): void;
+  /** The relay may hold what players changed while no table was open: after every welcome, and at its word. */
+  waiting?(pushed?: PushedWrites): void;
 }
 
 /** The table's gates as the connection needs them: what the relay is told, and what it says back. */
@@ -51,9 +53,6 @@ function cryptoFraction(): number {
   return (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) / 2 ** 32;
 }
 
-/** A `send` frame of a message as a batch carries it (`{"to":…,"body":…}`), so it is written out once. */
-const sendFrame = (entry: string): string => `{"v":${PROTOCOL_VERSION},"t":"send",${entry.slice(1)}`;
-
 /** A random id for the parts of one large message. */
 const partId = (): string => randomHex(12);
 
@@ -78,6 +77,7 @@ export class TableConnection {
   /** The table's gates; a connection without them tells the relay none, and its table lets newcomers in as tables always did. */
   private readonly gate: GateEvents | null;
   private readonly queue: SendQueue;
+  private readonly write = messageWriter(partId);
   private socket: WebSocket | null = null;
   private attempts = 0;
   private stopped = false;
@@ -160,14 +160,10 @@ export class TableConnection {
   /** Sends a game message to one player, or to all. */
   send(body: GmMessage, to: string = ALL_PLAYERS): void {
     if (this.isGone(to)) return;
-    const parts = messageParts(body, partId);
-    for (const part of parts) {
-      const entry = JSON.stringify({ to, body: part });
-      this.queue.push(sendFrame(entry), to, entry);
-      if (parts.length === 1) this.onSent?.(entry, to);
-    }
-    // A message in parts carries its JSON in base64: it is heard as it was written.
-    if (parts.length > 1) this.onSent?.(JSON.stringify(body), to);
+    const { entries, text, isBook, key } = this.write(body, to);
+    if (isBook) this.queue.pushBook(entries, to, key);
+    else for (const entry of entries) this.queue.push(sendFrame(entry), to, entry);
+    if (entries.length > 0) this.onSent?.(text, to);
   }
 
   /**
@@ -197,7 +193,12 @@ export class TableConnection {
   sendLive(body: GmMessage, key: string, to: string = ALL_PLAYERS): void {
     if (this.isGone(to)) return;
     const entry = JSON.stringify({ to, body });
-    this.queue.pushLive(`${to}\n${key}`, sendFrame(entry), to, entry);
+    this.queue.pushLive(liveKey(to, key), sendFrame(entry), to, entry);
+  }
+
+  /** The messages waiting to go with those of the next moment go now. */
+  hurry(): void {
+    this.queue.hurry();
   }
 
   /** Whether a message to `to` would reach nobody: no player is connected, or not that one. */
@@ -305,7 +306,9 @@ export class TableConnection {
       this.events.access(null);
       this.gate?.welcomed(frame.waiting ?? []);
       this.events.welcome(frame.players);
-    } else if (frame.t === 'knock') this.gate?.knocked({ id: frame.id, name: frame.name });
+      this.events.waiting?.();
+    } else if (frame.t === 'waiting-writes') this.events.waiting?.(frame.pushed);
+    else if (frame.t === 'knock') this.gate?.knocked({ id: frame.id, name: frame.name });
     else if (frame.t === 'knock-gone') this.gate?.gone(frame.id, frame.full === true);
     else if (frame.t === 'gate-paused') this.gate?.paused(frame.until);
     else if (frame.t === 'access') this.events.access(frame.closesAt);
@@ -313,6 +316,7 @@ export class TableConnection {
     else if (frame.t === 'player-joined') {
       // A page that takes a seat from another gets nothing queued for that one: the relay says it joined, not that the other left, and it may be an older page.
       this.queue.drop((to) => to === frame.id);
+      if (!this.players.has(frame.id)) this.queue.joined(this.players);
       this.players.add(frame.id);
       this.events.joined({ id: frame.id, name: frame.name });
     } else if (frame.t === 'player-left') {

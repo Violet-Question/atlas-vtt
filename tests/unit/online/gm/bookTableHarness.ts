@@ -1,12 +1,16 @@
+import { produce } from 'immer';
 import type { PlayerInfo } from '../../../../src/app/online/protocol/index.ts';
 import type { ResourceDefinition } from '../../../../src/app/resources/resourceTypes';
 import type { TokenEntity } from '../../../../src/app/types';
 import type { SceneState } from '../../../../src/app/online/gm/atlasView.ts';
 import type { BookShelf, BookSource } from '../../../../src/app/online/gm/book/BookShelf.ts';
-import { isEmptyBook, type StoredBook } from '../../../../src/app/online/gm/book/bookStore.ts';
+import type { BookChange } from '../../../../src/app/online/gm/book/campaignBookSource.ts';
+import { EMPTY_BOOK, isEmptyBook, type StoredBook } from '../../../../src/app/online/gm/book/bookStore.ts';
 import { OnlineControl } from '../../../../src/app/online/gm/OnlineControl.ts';
 import { boundOwnership, fakeCampaigns } from './fakeSeats.ts';
+import type { TableCampaigns } from '../../../../src/app/online/gm/tableCampaigns.ts';
 import type { Ownership } from '../../../../src/app/online/gm/ownership.ts';
+import type { LogStore } from '../../../../src/app/online/gm/log/logStore.ts';
 import type { SavedTable } from '../../../../src/app/online/gm/savedTable.ts';
 import { FakeRelay } from './fakeRelay.ts';
 import { app, atlasTab, png, present, workspace, type FakeTab, storedAccount } from './fakeTable.ts';
@@ -47,10 +51,13 @@ export interface KeptBooks extends BookSource {
   /** How many times a book was handed to the source to keep. */
   writes: number;
   dump(): string;
+  /** The campaign's file holds another book, as when a sync tool brought another device's. */
+  put(characterId: string, book: StoredBook): void;
 }
 
 export function keptBooks(): KeptBooks {
   const kept = new Map<string, StoredBook>();
+  const listeners = new Set<(change: BookChange) => void>();
   return {
     writes: 0,
     read: (characterId) => kept.get(characterId),
@@ -61,6 +68,12 @@ export function keptBooks(): KeptBooks {
       return true;
     },
     dump: () => JSON.stringify([...kept]),
+    put(characterId, after) {
+      const before = kept.get(characterId) ?? EMPTY_BOOK;
+      kept.set(characterId, after);
+      for (const listener of listeners) listener({ characterId, before, after, byGm: true, filed: true });
+    },
+    onChange: (listener) => (listeners.add(listener), () => void listeners.delete(listener)),
   };
 }
 
@@ -68,7 +81,7 @@ export function keptBooks(): KeptBooks {
 export const DOOM = 31337;
 export const MIRA_DOOM = 27182;
 
-const SAVED: SavedTable = { code: 'a'.repeat(26), secret: 's'.repeat(43), maxPlayers: 12, campaignId: 'c1', mapPath: MAP, gate: { code: '483912', requireCode: false, askToJoin: false } };
+export const SAVED: SavedTable = { code: 'a'.repeat(26), secret: 's'.repeat(43), maxPlayers: 12, campaignId: 'c1', mapPath: MAP, gate: { code: '483912', requireCode: false, askToJoin: false } };
 
 /** The collection's resources: hit points players see, and a doom track hidden from players: only a character's own player sees theirs. */
 const RESOURCES: readonly ResourceDefinition[] = [
@@ -87,6 +100,11 @@ export function cave(changes: { readonly brannoch?: Partial<TokenEntity>; readon
     [MIRA]: { ...hero(MIRA, 'Mira', MIRA_ART, 4, MIRA_DOOM), ...changes.mira } as TokenEntity,
   };
   return sceneState({ mapPath: MAP, background: 'maps/cave.png', objects: { ...sceneState().objects, tokens } });
+}
+
+/** Atlas's store writes the scene as Atlas's own middleware would, so the GM's state follows a player's edit. */
+export function writable(tab: FakeTab): void {
+  Object.assign(tab.store, { setState: (recipe: (draft: SceneState) => void) => tab.store.set(produce(tab.store.getState(), recipe)) });
 }
 
 /** The vault of the tests: the cave's map, the two heroes' artwork and the campaign's world map. */
@@ -148,9 +166,10 @@ export interface OpenTable {
  * A table that came back with the cave presented, welcomed with these players: Ana plays Brannoch
  * and Ben plays Mira unless `owners` says otherwise. The campaign being played names the world map
  * and has these players unless `campaign` names others (a player may join who it has not met).
- * The heroes' tokens are placed from no library token unless `heroes` gives them an `assetId`.
+ * The heroes' tokens are placed from no library token unless `heroes` gives them an `assetId`. The log starts
+ * as `logStore` kept it. `campaigns` plays the campaign, which nothing stops unless a test gives its own.
  */
-export async function openTable(shelf: BookShelf, players: readonly PlayerInfo[], owners: Readonly<Record<string, string>> = { [BRANNOCH]: ANA, [MIRA]: BEN }, campaign: readonly PlayerInfo[] = players, heroes: Parameters<typeof cave>[0] = {}): Promise<OpenTable> {
+export async function openTable(shelf: BookShelf, players: readonly PlayerInfo[], owners: Readonly<Record<string, string>> = { [BRANNOCH]: ANA, [MIRA]: BEN }, campaign: readonly PlayerInfo[] = players, heroes: Parameters<typeof cave>[0] = {}, logStore?: LogStore, campaigns: TableCampaigns = fakeCampaigns(campaign, { owners, playerTokens: {} })): Promise<OpenTable> {
   workspace.files = vaultFiles();
   named = WORLD_MAP;
   tree = null;
@@ -174,7 +193,7 @@ export async function openTable(shelf: BookShelf, players: readonly PlayerInfo[]
   present(tab);
   const ownership = boundOwnership(campaign, { owners, playerTokens: {} });
   const relay = new FakeRelay();
-  const online = new OnlineControl(app, ownership, fakeCampaigns(campaign, { owners, playerTokens: {} }), undefined, storedAccount(), undefined, shelf, relay.open);
+  const online = new OnlineControl(app, ownership, campaigns, undefined, storedAccount(), logStore, shelf, relay.open);
   void online.resume(SAVED);
   await advanceSettled(0);
   relay.outbox.welcome(players);
