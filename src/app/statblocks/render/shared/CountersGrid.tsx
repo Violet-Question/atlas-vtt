@@ -140,6 +140,11 @@ function CounterCell({ row, index, controls }: ShownCounter & { controls: Counte
   );
 }
 
+/** A row's uses: a pip each, or its count with − and + where it has more than pips fit. */
+export function CounterMarks(props: ShownCounter & { controls: CounterControls | undefined }): React.JSX.Element {
+  return props.row.max > MAX_COUNTER_PIPS ? <Count {...props} /> : <Pips {...props} />;
+}
+
 /**
  * A Counters block's rows: a small cell each, its name over its pips (◆ left,
  * ◇ used), or over its count with − and + where it has more uses than pips fit.

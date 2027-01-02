@@ -2,7 +2,7 @@
  * What the turn banner says when the turn of a running fight moves on: whose turn it is (the
  * combatant's portrait and name, or by sides the side's name) and, when a round begins, the round.
  * The players' banner follows their list: no banner where the list marks no turn (a hidden turn
- * holder), no name where the list shows none, and a placeholder for a combatant the GM's map leaves unnamed.
+ * holder), and no name where the list shows none or the GM's map leaves the combatant unnamed.
  */
 
 import { formatList } from '../../i18n';
@@ -14,13 +14,10 @@ import { currentTurn, turnKey } from '../turnHolders';
 import { fightSides, sideName } from '../sides';
 import { entryToken } from '../party';
 import { turnColor } from '../turnColor';
+import type { LookSubject } from '../../tokenLooks/lookSource';
 
-/** The portrait of the combatant whose turn it is, drawn as the map draws its token. */
-export interface TurnBannerPortrait {
-  readonly imagePath: string;
-  readonly showRing: boolean;
-  readonly ringColor?: string | undefined;
-}
+/** The portrait of the combatant whose turn it is, drawn as the map draws its token: what its look is resolved from. */
+export type TurnBannerPortrait = LookSubject;
 
 export interface TurnBanner {
   /** A fight's own banner, its start or end (`fightBanner`); unset for a turn's. */
@@ -39,7 +36,7 @@ export interface TurnBanner {
 /**
  * Who the banner is for: the GM sees every turn by the names the map shows; players see what their list
  * shows: with `showNames`, the name where the GM's map shows the token's nameplate (`mapShowsNameplates`
- * or the token's own), else a placeholder.
+ * or the token's own), else none.
  */
 export type BannerViewer = { readonly kind: 'gm' } | { readonly kind: 'players'; readonly showNames: boolean; readonly mapShowsNameplates: boolean };
 
@@ -80,7 +77,7 @@ export function turnBannerOf(
   const title = viewer.kind === 'gm'
     ? (token ? tokenDisplayName(token) : null) ?? entry.name
     : token ? nameShownToPlayers(entry.name, token, viewer.mapShowsNameplates, viewer.showNames) : viewer.showNames ? entry.name : null;
-  const portrait = entry.imagePath ? { imagePath: entry.imagePath, showRing: token?.showRing !== false, ringColor: token?.ringColor } : null;
+  const portrait = entry.imagePath ? { imagePath: entry.imagePath, id: token?.id, assetId: token?.assetId, look: token?.look, showRing: token?.showRing, ringColor: token?.ringColor } : null;
   const color = turnColor(token);
   return { key, round, title: title || null, portrait, ...(color ? { color } : {}) };
 }

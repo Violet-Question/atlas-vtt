@@ -4,6 +4,7 @@ import { isRecord } from '../../utils/guards';
 import { collectionFolderPath } from '../assetPaths';
 import type { AssetService, TokenAsset } from '../AssetService';
 import { ArtBatch } from '../storedArt';
+import { readBestiaryFrame, writeBestiaryArt, type BestiaryFrame } from './bestiaryArt';
 import { fetchStatblock, fetchStatblockManifest, writeStatblock, type StatblockSet } from './starterStatblocks';
 import { fetchBytes, fetchVerified, inPool, StockPackError, type FetchBytes, type PackedFile } from './verifiedFetch';
 import { REFRESH_ASSETS } from '../assetEvents';
@@ -13,12 +14,12 @@ import { REFRESH_ASSETS } from '../assetEvents';
  * Sketch Studio's icons (CC BY 4.0), each with its tags, as `credits.md` on the host says. A pack is
  * never changed in place: a new one is a new folder and a new manifest hash.
  */
-const HOST = 'https://assets.atlas-vtt.dev/starter/bestiary-2/';
-const MANIFEST: PackedFile = { key: 'manifest.json', bytes: 30_131, sha256: 'd0ad97a1ad37057780aa85f1597a12ad0cfa3048032cf14d8209ae0083c97666' };
+const HOST = 'https://assets.atlas-vtt.dev/starter/bestiary-3/';
+const MANIFEST: PackedFile = { key: 'manifest.json', bytes: 110_731, sha256: '643bfd16837c274e68173a4beab3cc9a1cb5e5a3210ddb9c6c8572b262664df3' };
 
 export const BESTIARY_TOKEN_COUNT = 155;
 /** What the download comes to, for the offer to say. */
-export const BESTIARY_BYTES = 18_594_106;
+export const BESTIARY_BYTES = 26_465_701;
 const CREDITS_NOTE = 'Starter token credits.md';
 /** What a manifest's tag may be: the asset manager's tags are short names. */
 const MAX_TAG_LENGTH = 48;
@@ -31,6 +32,7 @@ const PARALLEL = 6;
 interface BestiaryToken extends PackedFile {
   name: string;
   tags: string[];
+  frame?: BestiaryFrame;
 }
 
 interface Manifest {
@@ -56,16 +58,17 @@ function tagsOf(value: unknown): string[] {
 /** The manifest's hash is pinned above, so this only turns its JSON into types. */
 function readManifest(bytes: ArrayBuffer): Manifest {
   const data: unknown = JSON.parse(new TextDecoder().decode(bytes));
-  if (!isRecord(data) || data.format !== 2 || !Array.isArray(data.tokens)) throw new StockPackError('The manifest is of another format.');
+  if (!isRecord(data) || (data.format !== 2 && data.format !== 3) || !Array.isArray(data.tokens)) throw new StockPackError('The manifest is of another format.');
   const tokens = data.tokens.map((entry: unknown): BestiaryToken => {
     if (!isRecord(entry) || typeof entry.name !== 'string' || entry.name.trim() === '') throw new StockPackError('The manifest names a token without a name.');
-    return { ...packedFile(entry, 'webp'), name: entry.name, tags: tagsOf(entry.tags) };
+    const frame = data.format === 3 ? readBestiaryFrame(data.scale, entry) : undefined;
+    return { ...packedFile(entry, frame ? 'zip' : 'webp'), name: entry.name, tags: tagsOf(entry.tags), ...(frame && { frame }) };
   });
   return { credits: packedFile(data.credits, 'md'), tokens };
 }
 
 /** A token's key without its extension, as the statblocks' manifest names it. */
-const tokenKeyOf = (token: BestiaryToken): string => token.key.replace(/\.webp$/, '');
+const tokenKeyOf = (token: BestiaryToken): string => token.key.replace(/\.(webp|zip)$/, '');
 
 const tokenIdOf = (collectionUid: string, token: BestiaryToken): string => `${ID_PREFIX}${collectionUid}-${tokenKeyOf(token)}`;
 
@@ -125,12 +128,12 @@ export async function installBestiaryTokens(app: App, assets: AssetService, coll
     const batch = new ArtBatch<Omit<TokenAsset, 'createdAt' | 'modifiedAt' | 'type'>>(app, null);
     try {
       for (const { token, bytes, id } of fresh) {
-        const { imagePath } = await batch.write({ name: token.name, bytes });
+        const art = await writeBestiaryArt(batch, token, bytes);
         const statblock = statblockOf.get(tokenKeyOf(token));
-        const note = statblock ? await writeStatblock(app, collection, statblock, imagePath) : null;
+        const note = statblock ? await writeStatblock(app, collection, statblock, art.imagePath) : null;
         if (note) batch.hold(note.path);
         batch.add({
-          id, name: token.name, imagePath, collection, tags: token.tags.map((tag) => tagNames.get(tag) ?? tag), showRing: true,
+          id, name: token.name, ...art, collection, tags: token.tags.map((tag) => tagNames.get(tag) ?? tag), showRing: true,
           ...(note && { statblockPath: note.path }), ...(note?.size !== undefined && { size: note.size }),
         });
       }

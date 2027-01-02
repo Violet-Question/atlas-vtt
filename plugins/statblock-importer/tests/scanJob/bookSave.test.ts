@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tokenLibraryOf, type TokenLibrary } from '../../src/atlas/atlasLibrary';
 import type { TokenRing } from '../../src/atlas/tokenRing';
 import type { Crop } from '../../src/scanJob/book/bookDraft';
 import { draftReducer, type DraftAction } from '../../src/scanJob/book/draftReducer';
@@ -120,7 +121,7 @@ describe('saving a book', () => {
     expect(frontmatterOf(elsewhere.files.get('Bestiary/Ogre.md'))).toMatchObject({ 'atlas-template': FIVE_E });
   });
 
-  it('gives a token made after one was taken out a picture of its own, never the one saved for the token taken out', async () => {
+  it('gives a token made after one was taken out a picture of its own, never the one saved for the token taken out, which stays', async () => {
     const vault = memoryVault();
     const WOLF: Crop = { page: 6, rect: [0, 0, 64, 64] };
     const first = await save(vault, book({ type: 'addToken', name: 'Cave bat', crop: BAT }, { type: 'addToken', name: 'Wolf', crop: WOLF }), pictures().draw);
@@ -128,8 +129,18 @@ describe('saving a book', () => {
     expect(swapped.tokens.map((token) => token.id)).not.toContain('t2');
     const second = await save(vault, swapped, pictures().draw);
     expect(second.failed).toBe(0);
-    expect([...vault.pictures.keys()].sort()).toEqual(['Bestiary/tokens/Cave bat.png', 'Bestiary/tokens/Orc.png']);
-    expect([vault.trashed, new TextDecoder().decode(vault.pictures.get('Bestiary/tokens/Orc.png'))]).toEqual([['Bestiary/tokens/Wolf.png'], 'png 1 300 80 400 180']);
+    expect([...vault.pictures.keys()].sort()).toEqual(['Bestiary/tokens/Cave bat.png', 'Bestiary/tokens/Orc.png', 'Bestiary/tokens/Wolf.png']);
+    expect([vault.trashed, new TextDecoder().decode(vault.pictures.get('Bestiary/tokens/Orc.png'))]).toEqual([[], 'png 1 300 80 400 180']);
+  });
+
+  it('forgets the picture of a token taken out of the book, so one drawn anew after the user threw it away has its name', async () => {
+    const vault = memoryVault();
+    const first = await save(vault, book({ type: 'addToken', name: 'Wolf', crop: BAT }), pictures().draw);
+    const second = await save(vault, draftReducer(first.draft, { type: 'removeToken', id: 't1' }), pictures().draw);
+    expect([second.draft.saved.filter((file) => file.of.kind === 'token'), vault.pictures.has('Bestiary/tokens/Wolf.png')]).toEqual([[], true]);
+    vault.pictures.delete('Bestiary/tokens/Wolf.png');
+    await save(vault, draftReducer(second.draft, { type: 'addToken', name: 'Wolf', crop: BAT }), pictures().draw);
+    expect([...vault.pictures.keys()].filter((path) => path.startsWith('Bestiary/tokens/'))).toEqual(['Bestiary/tokens/Wolf.png']);
   });
 
   it('numbers a name the folder has, and names the art after its note', async () => {
@@ -175,7 +186,7 @@ describe('saving art chosen from the vault', () => {
     const library = tokenLibrary();
     const first = await save(vault, book({ type: 'chooseCollection', collectionId: 'c1' }, OGRE), pictures().draw, 'with', library);
     expect(first.failed).toBe(0);
-    expect(library.made).toEqual([{ collectionId: 'c1', name: 'Ogre', image: 'webp ogre', statblockPath: 'Bestiary/Ogre.md' }]);
+    expect(library.made).toEqual([{ collectionId: 'c1', key: expect.any(String), name: 'Ogre', image: 'webp ogre', statblockPath: 'Bestiary/Ogre.md' }]);
     expect(frontmatterOf(vault.files.get('Bestiary/Ogre.md'))).toMatchObject({ image: 'Atlas/tokens/Ogre 1.png' });
     await save(vault, first.draft, pictures().draw, 'with', library);
     expect(library.made).toHaveLength(1);
@@ -203,9 +214,9 @@ describe('saving a book into Atlas\'s library', () => {
     const saved = await save(vault, draft, pictures().draw, 'with', library);
     expect(saved.failed).toBe(0);
     expect(library.made).toEqual([
-      { collectionId: 'c1', name: 'Aboleth', image: 'png 1 300 80 400 180', statblockPath: 'Bestiary/Aboleth.md' },
-      { collectionId: 'c1', name: 'Cave bat', image: 'png 4 10 10 74 74' },
-      { collectionId: 'c1', name: 'Token', image: 'png 4 10 10 74 74' },
+      { collectionId: 'c1', key: expect.any(String), name: 'Aboleth', image: 'png 1 300 80 400 180', statblockPath: 'Bestiary/Aboleth.md' },
+      { collectionId: 'c1', key: expect.any(String), name: 'Cave bat', image: 'png 4 10 10 74 74' },
+      { collectionId: 'c1', key: expect.any(String), name: 'Token', image: 'png 4 10 10 74 74' },
     ]);
     expect(frontmatterOf(vault.files.get('Bestiary/Aboleth.md'))).toMatchObject({ image: 'Atlas/tokens/Aboleth 1.png' });
     expect(vault.pictures.size).toBe(0);
@@ -224,7 +235,7 @@ describe('saving a book into Atlas\'s library', () => {
     expect([library.made, [...without.pictures.keys()]]).toEqual([[], ['Bestiary/art/Aboleth.png']]);
   });
 
-  it('makes no second token when saved again, changes in place one whose square changed, and lets go of a token removed from the book, which stays in Atlas', async () => {
+  it('makes no second token when saved again, changes in place one whose square changed, and leaves a token removed from the book in Atlas', async () => {
     const vault = memoryVault();
     const library = tokenLibrary();
     const first = await save(vault, book(IN_MONSTERS, { type: 'setArt', id: 'statblock-1', art: { kind: 'crop', crop: ART } }, { type: 'addToken', name: 'Cave bat', crop: BAT }), pictures().draw, 'with', library);
@@ -236,7 +247,7 @@ describe('saving a book into Atlas\'s library', () => {
     expect(library.removed).toEqual([]);
     expect(library.made.map((token) => token.image)).toEqual(['png 1 300 80 400 180', 'png 4 10 10 74 74']);
     expect(library.updated).toEqual([{ id: 't1', change: { image: 'png 1 310 90 400 180' } }]);
-    expect(changed.draft.library.map((token) => token.tokenId)).toEqual(['t1']);
+    expect(changed.draft.library.map((token) => token.tokenId)).toEqual(['t1', 't2']);
     expect(frontmatterOf(vault.files.get('Bestiary/Aboleth.md'))).toMatchObject({ image: 'Atlas/tokens/Aboleth 1.png' });
   });
 
@@ -277,6 +288,52 @@ describe('saving a book into Atlas\'s library with its ring', () => {
     expect(saved.failed).toBe(0);
     expect(drawn).toEqual([{ page: 1, rect: [250, 55, 450, 255] }, { page: 4, rect: [-22, -6, 106, 122] }]);
     expect(library.made.map((token) => token.image)).toEqual(['png 1 250 55 450 255', 'png 4 -22 -6 106 122']);
+  });
+
+  /** Atlas's library read as Atlas hands it (`tokenLibraryOf`), its ring whatever `now` says at each ask, a new object each time as Atlas makes it. */
+  function changingRing(first: TokenRing): { stand: ReturnType<typeof tokenLibrary>; library: TokenLibrary; set: (ring: TokenRing) => void } {
+    const stand = tokenLibrary();
+    let now = first;
+    const library = tokenLibraryOf({
+      collections: { list: () => stand.collections(), defaultId: () => stand.defaultCollection(), createWithDialog: () => stand.newCollection() },
+      libraryTokens: { list: stand.list, create: stand.create, update: stand.update, remove: stand.remove, ring: () => structuredClone(now) },
+    });
+    if (!library) throw new Error('No library.');
+    return { stand, library, set: (ring) => { now = ring; } };
+  }
+
+  /** A ring whose opening is the whole picture: a square is drawn as framed. */
+  const OPEN: TokenRing = { opening: { x: 0.5, y: 0.5, radius: 0.5 }, outer: { x: 0.5, y: 0.5, radius: 0.5 } };
+  const SECOND: Crop = { page: 6, rect: [100, 100, 164, 164] };
+
+  it('crops and records the ring Atlas answers at each save: a ring the user changed between two saves is the next save\'s', async () => {
+    const vault = memoryVault();
+    const { stand, library, set } = changingRing(RING);
+    const { draw, drawn } = pictures();
+    const first = await save(vault, book({ type: 'chooseCollection', collectionId: 'c1' }, { type: 'addToken', name: 'Cave bat', crop: BAT }), draw, 'with', library);
+    expect([drawn, first.draft.library.map((token) => token.made.ring)]).toEqual([[{ page: 4, rect: [-22, -6, 106, 122] }], ['0.5000,0.3750,0.2500']]);
+    set(OPEN);
+    const second = await save(vault, first.draft, draw, 'with', library);
+    expect(drawn.at(-1)).toEqual(BAT);
+    expect(stand.updated.map((each) => [each.id, each.change.image])).toEqual([['t1', 'png 4 10 10 74 74']]);
+    expect(second.draft.library.map((token) => token.made.ring)).toEqual(['0.5000,0.5000,0.5000']);
+  });
+
+  it('crops and records one ring all through a save, though the user changes it while the save runs', async () => {
+    const vault = memoryVault();
+    const { stand, library, set } = changingRing(RING);
+    const { draw, drawn } = pictures();
+    const changing = async (crop: Crop): Promise<ArrayBuffer> => {
+      const picture = draw(crop);
+      set(OPEN);
+      return picture;
+    };
+    const saved = await save(vault, book({ type: 'chooseCollection', collectionId: 'c1' }, { type: 'addToken', name: 'Cave bat', crop: BAT }, { type: 'addToken', name: 'Gnoll', crop: SECOND }), changing, 'with', library);
+    expect(drawn).toEqual([{ page: 4, rect: [-22, -6, 106, 122] }, { page: 6, rect: [68, 84, 196, 212] }]);
+    expect([stand.made.length, saved.draft.library.map((token) => token.made.ring)]).toEqual([2, ['0.5000,0.3750,0.2500', '0.5000,0.3750,0.2500']]);
+    // The next save takes the ring the user chose, and draws both again for it.
+    await save(vault, saved.draft, draw, 'with', library);
+    expect(drawn.slice(2)).toEqual([BAT, SECOND]);
   });
 
   it('draws pictures into folders as framed, where no token is made', async () => {

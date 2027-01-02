@@ -321,13 +321,13 @@ describe('StatblockRenderer', () => {
       <StatblockRenderer
         layout={layout}
         monster={{ name: 'Goblin' }}
-        portrait={{ src: 'app://token.png', ringColor: '#ff0000' }}
+        portrait={{ src: 'app://token.png', token: { imagePath: 'token.png', ringColor: '#ff0000' } }}
       />,
     );
 
     const body = container.querySelector('.atlas-statblock-body');
     const portrait = body?.firstElementChild;
-    expect(portrait?.matches('.atlas-token-portrait.atlas-sb-portrait')).toBe(true);
+    expect(portrait?.matches('.atlas-sb-portrait:has(> .atlas-token-portrait)')).toBe(true);
     expect(portrait?.querySelector('img')?.getAttribute('src')).toBe('app://token.png');
     expect(
       portrait?.querySelector<HTMLElement>('.atlas-token-ring')?.style.getPropertyValue('--atlas-token-ring-color'),

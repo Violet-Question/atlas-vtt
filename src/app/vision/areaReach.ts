@@ -1,8 +1,11 @@
+import { neverChange } from './frozenWalls';
+import { lightSegmentsNear } from '../lighting/lightSegmentsNear';
 import { distToSeg, segOf, splitBlocking, solidSegments, type Seg } from '../lighting/segments';
 import type { Point } from '../types/visionTypes';
 import type { WallSegment } from '../types/wallTypes';
-import { inBox, polygonBox } from './polygonBounds';
-import { computeVisibility, pointInPolygon, type Polygon } from './visibility';
+import { inBox, polygonBox, type Box } from './polygonBounds';
+import { insidePolygon } from './polygonIndex';
+import { computeVisibility, type Polygon } from './visibility';
 
 /**
  * Where a light that glows from an area (`LightSource.area`, lava) reaches, for the rules: a
@@ -39,20 +42,23 @@ const twoWays = new WeakMap<readonly WallSegment[], readonly WallSegment[]>();
 /**
  * `walls` with every one-way wall blocking both ways. An area light shines from both sides of a
  * one-way wall that crosses it, so its tile treats such a wall as a wall (`TileCache`), and the
- * rule does the same. The same list for the same walls, so the sweep's grid of them is kept.
+ * rule does the same. The same list for walls that never change, so the sweep's grid of them is kept.
  */
 export function twoWayWalls(walls: readonly WallSegment[]): readonly WallSegment[] {
-  if (!walls.some((wall) => wall.direction)) return walls;
+  if (!neverChange(walls)) return walls.some((wall) => wall.direction) ? walls.map(bothWays) : walls;
   let list = twoWays.get(walls);
   if (!list) {
-    list = walls.map((wall) => {
-      if (!wall.direction) return wall;
-      const { direction: _direction, ...rest } = wall;
-      return rest;
-    });
+    list = walls.some((wall) => wall.direction) ? Object.freeze(walls.map(bothWays)) : walls;
     twoWays.set(walls, list);
   }
   return list;
+}
+
+/** `wall` without its direction; frozen where it was. */
+function bothWays(wall: WallSegment): WallSegment {
+  if (!wall.direction) return wall;
+  const { direction: _direction, ...rest } = wall;
+  return Object.isFrozen(wall) ? Object.freeze(rest) : rest;
 }
 
 /**
@@ -72,10 +78,10 @@ export function areaSamples(area: readonly Point[], walls: readonly WallSegment[
   const corners = area.filter((_, i) => i % cornerStep === 0);
   const count = Math.min(MAX_AREA_SAMPLES - corners.length, Math.ceil(perimeter / Math.max(spacing, 1e-3)));
   const step = perimeter / count;
-  const near = nearbySegments(area, walls, clearance);
+  const clear = clearOfWalls(area, walls, clearance);
   const samples: Point[] = [];
   const keep = (point: Point): void => {
-    if (near.every((seg) => distToSeg(point.x, point.y, seg) >= clearance)) samples.push(point);
+    if (clear(point)) samples.push(point);
   };
   corners.forEach(keep);
   let edge = 0;
@@ -89,6 +95,13 @@ export function areaSamples(area: readonly Point[], walls: readonly WallSegment[
     keep({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   }
   return samples;
+}
+
+/** Only walls near this sample can disqualify it. Unplaceable walls keep the full bounds scan. */
+export function clearOfWalls(points: readonly Point[], walls: readonly WallSegment[], clearance: number): (point: Point) => boolean {
+  const near = lightSegmentsNear(walls, 'all');
+  const fallback = near ? [] : nearbySegments(points, walls, clearance);
+  return ({ x, y }) => (near ? near(x, y, x, y, clearance) : fallback).every((seg) => distToSeg(x, y, seg) >= clearance);
 }
 
 /** The walls that block light within `margin` of the bounds of `points`, as segments. */
@@ -117,6 +130,32 @@ interface AreaReach {
   parts?: readonly LightReachPart[];
 }
 
+interface PartsBounds {
+  readonly box: Box;
+  readonly boxes: readonly Box[];
+}
+
+const partsBounds = new WeakMap<readonly LightReachPart[], PartsBounds>();
+
+function boundsOf(parts: readonly LightReachPart[]): PartsBounds {
+  let entry = partsBounds.get(parts);
+  if (!entry) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const boxes: Box[] = new Array<Box>(parts.length);
+    for (let i = 0; i < parts.length; i++) {
+      const box = polygonBox(parts[i]!.polygon);
+      boxes[i] = box;
+      if (box.minX < minX) minX = box.minX;
+      if (box.minY < minY) minY = box.minY;
+      if (box.maxX > maxX) maxX = box.maxX;
+      if (box.maxY > maxY) maxY = box.maxY;
+    }
+    entry = { box: { minX, minY, maxX, maxY }, boxes };
+    partsBounds.set(parts, entry);
+  }
+  return entry;
+}
+
 /**
  * How far `point` lies from the nearest point of the area it has a clear line to, as the rule
  * counts it: 0 inside the area, the distance to the nearest traced point of the outline that
@@ -124,11 +163,22 @@ interface AreaReach {
  * a caller that counts nothing beyond it gets Infinity instead of their distance.
  */
 export function areaDistance(point: Point, { polygon, parts = [] }: AreaReach, limit = Infinity): number {
-  if (pointInPolygon(point, polygon)) return 0;
+  if (inBox(point, polygonBox(polygon)) && insidePolygon(point, polygon)) return 0;
+  if (parts.length === 0) return Infinity;
+  const { box, boxes } = boundsOf(parts);
+  if (!inBox(point, box)) return Infinity;
   let best = Infinity;
-  for (const part of parts) {
-    const distance = Math.hypot(point.x - part.origin.x, point.y - part.origin.y);
-    if (distance < best && distance <= limit && inBox(point, polygonBox(part.polygon)) && pointInPolygon(point, part.polygon)) best = distance;
+  const px = point.x;
+  const py = point.y;
+  for (let i = 0; i < parts.length; i++) {
+    if (!inBox(point, boxes[i]!)) continue;
+    const part = parts[i]!;
+    const dx = px - part.origin.x;
+    const dy = py - part.origin.y;
+    const cap = best < limit ? best : limit;
+    if (Math.abs(dx) > cap || Math.abs(dy) > cap) continue;
+    const distance = Math.hypot(dx, dy);
+    if (distance < best && distance <= limit && insidePolygon(point, part.polygon)) best = distance;
   }
   return best;
 }

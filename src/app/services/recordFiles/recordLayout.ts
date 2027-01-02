@@ -23,11 +23,15 @@ export interface RecordLayout<Stored extends StoredRecord> {
   freeNamedPath(name: unknown, isTaken: (path: string) => boolean): string;
   /** Whether a named path is named after `name`. */
   isNamedAfter(namedPath: string, name: unknown): boolean;
+  /** What a record's file is named after; its `name` where unset. */
+  nameOf?(record: Stored): unknown;
   /**
    * Where two files hold one id (a conflict copy, a copied folder): the one named after its record
    * holds it, before the lower path. Unset, the lower path alone decides.
    */
   readonly namedHolds?: boolean;
+  /** Whether the GM is told of a file that stays unreadable: what it holds is missing from Atlas with nothing else to say so. */
+  readonly warnsUnreadable?: boolean;
 }
 
 /** The file text for a record: its format first (a later one keeps its own number), then the record as stored. */

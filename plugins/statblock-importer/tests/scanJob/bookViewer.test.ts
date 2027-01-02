@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import type { Rect } from '../../src/geometry/rect';
 import { draftOf } from '../../src/scanJob/book/bookDraft';
-import { tokenName } from '../../src/scanJob/book/tokenName';
+import { drawnFor } from '../../src/scanJob/book/tokenName';
 import { viewOf } from '../../src/read/spreads';
 import { shownPages } from '../../src/ui/read/pageView';
 import { initialViewer, viewerReducer, type ViewerAction, type ViewerState } from '../../src/ui/scan/book/viewerState';
 import { bookPdf, fiveE } from './scanFixtures';
+import { PAIRED, SINGLE, SPREAD } from '../support/paging';
 
 function after(...actions: ViewerAction[]): ViewerState {
   return actions.reduce(viewerReducer, initialViewer());
 }
 
 function spreadOf(state: ViewerState): number {
-  return viewOf(state.page, state.layout);
+  return viewOf(state.page, state);
 }
 
 describe('the book view', () => {
@@ -25,23 +27,45 @@ describe('the book view', () => {
   });
 
   it('steps by one page alone, and keeps the page in view when the layout changes', () => {
-    const single = after({ type: 'layout', layout: 'single' }, { type: 'step', step: 1, pageCount: 6 }, { type: 'step', step: 1, pageCount: 6 });
+    const single = after({ type: 'layout', ...SINGLE }, { type: 'step', step: 1, pageCount: 6 }, { type: 'step', step: 1, pageCount: 6 });
     expect([single.page, shownPages(single, 6)]).toEqual([2, [2]]);
-    const spread = viewerReducer(single, { type: 'layout', layout: 'spread' });
+    const spread = viewerReducer(single, { type: 'layout', ...SPREAD });
     expect([spread.page, shownPages(spread, 6)]).toEqual([2, [1, 2]]);
     // From the spread [1, 2], one page alone again: the page that was in view.
-    expect(shownPages(viewerReducer(spread, { type: 'layout', layout: 'single' }), 6)).toEqual([2]);
+    expect(shownPages(viewerReducer(spread, { type: 'layout', ...SINGLE }), 6)).toEqual([2]);
     const turned = viewerReducer(spread, { type: 'step', step: 1, pageCount: 6 });
-    expect([turned.page, shownPages(turned, 6), shownPages(viewerReducer(turned, { type: 'layout', layout: 'single' }), 6)]).toEqual([3, [3, 4], [3]]);
+    expect([turned.page, shownPages(turned, 6), shownPages(viewerReducer(turned, { type: 'layout', ...SINGLE }), 6)]).toEqual([3, [3, 4], [3]]);
     expect(viewerReducer(single, { type: 'step', step: 9, pageCount: 6 }).page).toBe(5);
-    expect(after({ type: 'step', step: -1, pageCount: 6 }, { type: 'layout', layout: 'spread' }).page).toBe(0);
+    expect(after({ type: 'step', step: -1, pageCount: 6 }, { type: 'layout', ...SPREAD }).page).toBe(0);
   });
 
   it('goes back to the size that fits when the layout changes, and opens on the page given', () => {
-    const zoomed = after({ type: 'zoom', zoom: 3 }, { type: 'layout', layout: 'single' });
+    const zoomed = after({ type: 'zoom', zoom: 3 }, { type: 'layout', ...SINGLE });
     expect(zoomed.zoom).toBe(1);
-    expect(viewerReducer(zoomed, { type: 'layout', layout: 'single' })).toBe(zoomed);
+    expect(viewerReducer(zoomed, { type: 'layout', ...SINGLE })).toBe(zoomed);
     expect(initialViewer(4, 'single')).toMatchObject({ page: 4, layout: 'single' });
+  });
+
+  it('pairs the first page with the second, keeping the page in view and the zoom', () => {
+    const zoomed = after({ type: 'goto', page: 2, pageCount: 6 }, { type: 'zoom', zoom: 3 });
+    expect(shownPages(zoomed, 6)).toEqual([1, 2]);
+    const paired = viewerReducer(zoomed, { type: 'layout', ...PAIRED });
+    expect([paired.page, shownPages(paired, 6), paired.zoom]).toEqual([2, [2, 3], 3]);
+    expect(viewerReducer(paired, { type: 'layout', ...PAIRED })).toBe(paired);
+    expect(shownPages(viewerReducer(paired, { type: 'layout', ...SPREAD }), 6)).toEqual([1, 2]);
+    expect(viewerReducer(paired, { type: 'layout', ...SINGLE }).zoom).toBe(1);
+  });
+
+  it('turns a book whose first page has the second beside it two pages at a time, a last page left over alone', () => {
+    const steps = (count: number): ViewerAction[] => Array.from({ length: count }, () => ({ type: 'step', step: 1, pageCount: 5 }));
+    const views = [0, 1, 2, 3].map((count) => shownPages([{ type: 'layout', ...PAIRED } as ViewerAction, ...steps(count)].reduce(viewerReducer, initialViewer()), 5));
+    expect(views).toEqual([[0, 1], [2, 3], [4], [4]]);
+  });
+
+  it('shows a book of one page either way', () => {
+    expect(shownPages(initialViewer(0, 'spread', false), 1)).toEqual([0]);
+    expect(shownPages(initialViewer(0, 'spread', true), 1)).toEqual([0]);
+    expect(viewerReducer(initialViewer(0, 'spread', true), { type: 'step', step: 1, pageCount: 1 }).page).toBe(0);
   });
 
   it('draws a square for a statblock\'s art, then browses again', () => {
@@ -66,23 +90,27 @@ describe('the book view', () => {
 
   it('draws the box of a missed statblock once, then browses again; Escape lets go of the box, then of the tool', () => {
     const drawing = after({ type: 'mode', mode: 'tokens' }, { type: 'addBox' }, { type: 'dragStart', page: 3, at: { x: 20, y: 30 } }, { type: 'dragMove', at: { x: 220, y: 330 } });
-    expect([drawing.mode, drawing.tool]).toEqual(['statblocks', { kind: 'box', for: 'add', drag: { page: 3, origin: { x: 20, y: 30 }, to: { x: 220, y: 330 } } }]);
+    expect([drawing.mode, drawing.tool]).toEqual(['statblocks', { kind: 'box', partOf: null, drag: { page: 3, origin: { x: 20, y: 30 }, to: { x: 220, y: 330 } } }]);
     expect(viewerReducer(drawing, { type: 'dragEnd' }).tool).toEqual({ kind: 'browse' });
     const once = viewerReducer(drawing, { type: 'cancel' });
-    expect(once.tool).toEqual({ kind: 'box', for: 'add', drag: null });
+    expect(once.tool).toEqual({ kind: 'box', partOf: null, drag: null });
     expect(viewerReducer(once, { type: 'cancel' }).tool).toEqual({ kind: 'browse' });
-    expect(viewerReducer(drawing, { type: 'step', step: 1, pageCount: 8 }).tool).toEqual({ kind: 'box', for: 'add', drag: null });
+    expect(viewerReducer(drawing, { type: 'step', step: 1, pageCount: 8 }).tool).toEqual({ kind: 'box', partOf: null, drag: null });
     expect(viewerReducer(once, { type: 'mode', mode: 'tokens' }).tool).toEqual({ kind: 'crop', for: { kind: 'token' }, drag: null });
   });
 
-  it('ends a drag with the box tool still in hand, a Shift drag marking a part, and the box of the statblock asked about as a box to teach; the view puts the tool down after a whole box (useDrawn)', () => {
-    const teaching = after({ type: 'addBox', for: 'teach' }, { type: 'dragStart', page: 3, at: { x: 20, y: 30 }, shift: true }, { type: 'dragMove', at: { x: 220, y: 330 } });
-    expect(teaching.tool).toEqual({ kind: 'box', for: 'teach', drag: { page: 3, origin: { x: 20, y: 30 }, to: { x: 220, y: 330 }, shift: true } });
-    expect(viewerReducer(teaching, { type: 'dragEnd' }).tool).toEqual({ kind: 'box', for: 'teach', drag: null });
-    const adjusting = after({ type: 'addBox', for: 'adjust' }, { type: 'dragStart', page: 3, at: { x: 20, y: 30 } });
-    expect(adjusting.tool).toEqual({ kind: 'box', for: 'adjust', drag: { page: 3, origin: { x: 20, y: 30 }, to: { x: 20, y: 30 } } });
-    expect(viewerReducer(adjusting, { type: 'dragEnd' }).tool).toEqual({ kind: 'box', for: 'teach', drag: null });
-    expect(viewerReducer(viewerReducer(adjusting, { type: 'cancel' }), { type: 'cancel' }).tool).toEqual({ kind: 'browse' });
+  it('keeps the box tool of a part of a statblock through a turn of the pages, and puts it down once its box is drawn, the statblock picked', () => {
+    const adding = after({ type: 'select', id: 'goblin' }, { type: 'addBox', partOf: 'goblin' }, { type: 'step', step: 1, pageCount: 8 });
+    expect(adding.tool).toEqual({ kind: 'box', partOf: 'goblin', drag: null });
+    const drawn = viewerReducer(viewerReducer(adding, { type: 'dragStart', page: 1, at: { x: 5, y: 5 } }), { type: 'boxed', id: 'goblin' });
+    expect([drawn.tool, drawn.shown, drawn.picked]).toEqual([{ kind: 'browse' }, 'goblin', true]);
+  });
+
+  it('puts the frame of a statblock back on Escape while its edge is held, then lets go of the pick', () => {
+    const held = after({ type: 'select', id: 'goblin' }, { type: 'editStart', of: { kind: 'frame', statblockId: 'goblin', part: 0 }, page: 0, grip: 's', rect: [10, 10, 60, 60], at: { x: 30, y: 60 } }, { type: 'editMove', at: { x: 30, y: 90 } });
+    const back = viewerReducer(held, { type: 'cancel' });
+    expect([back.edit, back.picked]).toEqual([null, true]);
+    expect(viewerReducer(back, { type: 'cancel' }).picked).toBe(false);
   });
 
   it('zooms within its bounds and keeps the zoom from one spread to the next', () => {
@@ -114,7 +142,7 @@ describe('the book view', () => {
       viewerReducer(picking, { type: 'step', step: 1, pageCount: 9 }),
       viewerReducer(picking, { type: 'step', step: -1, pageCount: 9 }),
       viewerReducer(picking, { type: 'goto', page: 7, pageCount: 9 }),
-      viewerReducer(picking, { type: 'layout', layout: 'single' }),
+      viewerReducer(picking, { type: 'layout', ...SINGLE }),
     ];
     for (const state of turned) expect(state.tool).toEqual(art);
     const far = viewerReducer(picking, { type: 'goto', page: 7, pageCount: 9 });
@@ -127,7 +155,7 @@ describe('the book view', () => {
     const tokens = after({ type: 'mode', mode: 'tokens' }, { type: 'step', step: 1, pageCount: 9 }, { type: 'step', step: 1, pageCount: 9 });
     expect(tokens.tool).toEqual({ kind: 'crop', for: { kind: 'token' }, drag: null });
     const box = after({ type: 'addBox' }, { type: 'goto', page: 6, pageCount: 9 });
-    expect(box.tool).toEqual({ kind: 'box', for: 'add', drag: null });
+    expect(box.tool).toEqual({ kind: 'box', partOf: null, drag: null });
     expect(viewerReducer(box, { type: 'cancel' }).tool).toEqual({ kind: 'browse' });
     const art = after({ type: 'pickArt', statblockId: 'statblock-2' }, { type: 'step', step: 1, pageCount: 9 });
     expect(viewerReducer(art, { type: 'cancel' }).tool).toEqual({ kind: 'browse' });
@@ -140,10 +168,11 @@ describe('a new token\'s name', () => {
     { ...fiveE(2, 'Dire Wolf'), id: 'statblock-2b', rect: [320, 100, 580, 400] },
   ], { templateId: null, createMode: 'new', folder: 'B' });
 
-  it('is that of the statblock next on its page, else the one given', () => {
-    expect(tokenName(draft, { page: 2, rect: [40, 300, 140, 400] }, 'Token 1')).toBe('Wolf');
-    expect(tokenName(draft, { page: 2, rect: [330, 20, 430, 90] }, 'Token 1')).toBe('Dire Wolf');
-    expect(tokenName(draft, { page: 2, rect: [40, 720, 140, 780] }, 'Token 3')).toBe('Token 3');
-    expect(tokenName(draft, { page: 3, rect: [0, 0, 50, 50] }, 'Token 1')).toBe('Token 1');
+  it('is that of the statblock next on its page, which it is drawn for, where there is one', () => {
+    const name = (page: number, rect: Rect): string | null => drawnFor(draft, { page, rect })?.name ?? null;
+    expect([name(2, [40, 300, 140, 400]), name(2, [330, 20, 430, 90]), name(2, [40, 720, 140, 780]), name(3, [0, 0, 50, 50])]).toEqual(['Wolf', 'Dire Wolf', null, null]);
+    const unnamed = { ...draft, statblocks: draft.statblocks.flatMap((each) => (each.fields.name === 'Wolf' ? [{ ...each, id: 'empty', fields: {}, rect: [each.rect[0], each.rect[1] - 1, each.rect[2], each.rect[3]] as const }, each] : [each])) };
+    expect(drawnFor(unnamed, { page: 2, rect: [40, 300, 140, 400] })?.name, 'a box nothing was read in is passed over').toBe('Wolf');
+    expect(draft.statblocks.find(({ id }) => id === drawnFor(draft, { page: 2, rect: [40, 300, 140, 400] })?.id)?.fields.name).toBe('Wolf');
   });
 });

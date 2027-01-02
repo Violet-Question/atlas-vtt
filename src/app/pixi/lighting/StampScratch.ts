@@ -1,7 +1,9 @@
 import { BufferImageSource, Container, Graphics, Matrix, Mesh, MeshGeometry, RenderTexture, Sprite, Texture, type Renderer } from 'pixi.js';
 import type { TexelMask } from '../../levels/stackClip';
-import type { ExploredShapes } from '../../vision/exploredShapes';
-import { polygonBox } from '../../vision/polygonBounds';
+import { lightsForStamp, type ExploredShapes } from '../../vision/exploredShapes';
+import { recordedPolygons } from '../../vision/lightReach';
+import { boxesMeet, grownBox } from '../utils/shownView';
+import { polygonBox, reachBox } from '../../vision/polygonBounds';
 import type { Point } from '../../types/visionTypes';
 import type { Polygon } from '../../vision/visibility';
 import { destroyTree } from '../utils/destroyTree';
@@ -16,6 +18,43 @@ export interface TexelRegion {
   width: number;
   height: number;
 }
+
+/**
+ * Nothing outside the clip can paint a sample. Allow two memory texels for raster rounding
+ * and the eighth-pixel quantisation of reflection unions. Include the centre of every fan,
+ * even when a cone or a wall leaves it outside its polygon's bounds. `settled`: no drag is under way (`recordedPolygons`).
+ */
+export function clippedStamp(shapes: ExploredShapes, scale: number, settled = false): ExploredShapes {
+  const before = clippedStamps.get(shapes);
+  if (before?.scale === scale) return before.stamp;
+  const sources = lightsForStamp(shapes);
+  if (!sources || !shapes.clip || !shapes.fans || shapes.within || shapes.ambient || shapes.except) return shapes;
+  const bounds = boundsOf(shapes.clip);
+  if (!bounds) return shapes;
+  for (const polygon of shapes.clip) {
+    const origin = shapes.fans.get(polygon);
+    if (!origin) return shapes;
+    bounds.minX = Math.min(bounds.minX, origin.x);
+    bounds.minY = Math.min(bounds.minY, origin.y);
+    bounds.maxX = Math.max(bounds.maxX, origin.x);
+    bounds.maxY = Math.max(bounds.maxY, origin.y);
+  }
+  const visible = grownBox(bounds, { world: 2 / scale });
+  const keep = sources.shining.filter((light) => {
+    if (light.parts || light.cone) return true;
+    const box = reachBox(light);
+    const { x, y } = light.origin;
+    if (x < box.minX || x > box.maxX || y < box.minY || y > box.maxY) return true;
+    return boxesMeet(box, visible);
+  });
+  const fans = new Map(shapes.fans);
+  const stamp = { clip: shapes.clip, fans, polygons: [...recordedPolygons(keep, fans, settled), ...sources.inDarkness] };
+  clippedStamps.set(shapes, { scale, stamp });
+  return stamp;
+}
+
+/** The same shapes go into a second texture while edits by hand can be undone (`ExploredSteps`): their reflections are told of once. */
+const clippedStamps = new WeakMap<ExploredShapes, { scale: number; stamp: ExploredShapes }>();
 
 /**
  * Where a stamp lands in the memory: the bounds of what it draws (of the clip where that is
@@ -71,8 +110,8 @@ export class StampScratch {
    * stay the same objects (all but those of a light carried along), and drawing them again cut
    * every one into triangles anew.
    */
-  private readonly painted = new Map<Polygon, Container>();
-  private readonly clipped = new Map<Polygon, Container>();
+  private readonly painted = new Map<Polygon, KeptShape>();
+  private readonly clipped = new Map<Polygon, KeptShape>();
 
   constructor(private readonly renderer: Renderer) {
     this.painter.addChild(this.ambientPainter);
@@ -167,40 +206,77 @@ function boundsOf(polygons: readonly Polygon[]): { minX: number; minY: number; m
   return bounds;
 }
 
-/**
- * One shape per polygon in `parent`, white, those of polygons drawn before kept as they were (after
- * the parent's first child, which stays: the painter's ambient light).
- */
-function keepShapes(kept: Map<Polygon, Container>, parent: Container, polygons: readonly Polygon[], fans: ExploredShapes['fans']): void {
-  const wanted = new Set(polygons.filter((polygon) => polygon.length >= 3));
-  for (const [polygon, shape] of kept) {
-    if (wanted.has(polygon)) continue;
-    kept.delete(polygon);
-    destroyTree(shape);
-  }
-  for (const polygon of wanted) {
-    if (kept.has(polygon)) continue;
-    const shape = shapeOf(polygon, fans?.get(polygon));
-    kept.set(polygon, shape);
-    parent.addChild(shape);
-  }
+/** What some polygons are drawn as together, kept while the stamps hold them all. */
+interface KeptShape {
+  readonly view: Container;
+  readonly of: readonly Polygon[];
 }
 
+/** A polygon that is star-shaped around the point it is seen from. */
+interface Fan {
+  readonly polygon: Polygon;
+  readonly from: Point;
+}
+
+/** Corners drawn as one mesh at most: one polygon gone has the others of its mesh laid out anew. */
+const MESH_CORNERS = 8192;
+
 /**
- * A polygon filled in white: a fan from the point it is seen from where it is star-shaped around
- * one (`ExploredShapes.fans`), which covers it exactly; otherwise cut into triangles.
+ * The polygons as white shapes in `parent`, those of polygons drawn before kept as they were (after the parent's first
+ * child, which stays: the painter's ambient light). Fans that come together are one mesh: a light's reflection has up
+ * to 32, and what comes together with a step of a drag goes together with the next.
  */
-function shapeOf(polygon: Polygon, from: Point | undefined): Container {
-  if (!from) return fillPolygons(new Graphics(), [polygon]);
-  const positions = new Float32Array(2 * (polygon.length + 1));
-  positions[0] = from.x;
-  positions[1] = from.y;
-  polygon.forEach((p, i) => {
-    positions[2 + 2 * i] = p.x;
-    positions[3 + 2 * i] = p.y;
-  });
-  const indices = new Uint32Array(3 * polygon.length);
-  for (let i = 0; i < polygon.length; i++) indices.set([0, i + 1, ((i + 1) % polygon.length) + 1], 3 * i);
+function keepShapes(kept: Map<Polygon, KeptShape>, parent: Container, polygons: readonly Polygon[], fans: ExploredShapes['fans']): void {
+  const wanted = new Set(polygons.filter((polygon) => polygon.length >= 3));
+  for (const shape of new Set(kept.values())) {
+    if (shape.of.every((polygon) => wanted.has(polygon))) continue;
+    for (const polygon of shape.of) kept.delete(polygon);
+    destroyTree(shape.view);
+  }
+  const keep = (view: Container, of: readonly Polygon[]): void => {
+    const shape = { view, of };
+    for (const polygon of of) kept.set(polygon, shape);
+    parent.addChild(view);
+  };
+  let together: Fan[] = [];
+  let corners = 0;
+  const keepFans = (): void => {
+    if (together.length > 0) keep(fanMesh(together, corners), together.map(({ polygon }) => polygon));
+    [together, corners] = [[], 0];
+  };
+  for (const polygon of wanted) {
+    if (kept.has(polygon)) continue;
+    const from = fans?.get(polygon);
+    if (!from) {
+      keep(fillPolygons(new Graphics(), [polygon]), [polygon]);
+      continue;
+    }
+    if (corners + polygon.length > MESH_CORNERS) keepFans();
+    together.push({ polygon, from });
+    corners += polygon.length;
+  }
+  keepFans();
+}
+
+/** `fans`, of `corners` corners in all, filled in white: each covers its polygon exactly, where cutting that into triangles took milliseconds. */
+function fanMesh(fans: readonly Fan[], corners: number): Container {
+  const positions = new Float32Array(2 * (corners + fans.length));
+  const indices = new Uint32Array(3 * corners);
+  let vertex = 0;
+  let index = 0;
+  for (const { polygon, from } of fans) {
+    const middle = vertex;
+    positions[2 * vertex] = from.x;
+    positions[2 * vertex++ + 1] = from.y;
+    for (let i = 0; i < polygon.length; i++) {
+      const { x, y } = polygon[i]!;
+      indices[index++] = middle;
+      indices[index++] = vertex;
+      indices[index++] = i + 1 < polygon.length ? vertex + 1 : middle + 1;
+      positions[2 * vertex] = x;
+      positions[2 * vertex++ + 1] = y;
+    }
+  }
   return new Mesh({ geometry: new MeshGeometry({ positions, uvs: new Float32Array(positions.length), indices }), texture: Texture.WHITE });
 }
 

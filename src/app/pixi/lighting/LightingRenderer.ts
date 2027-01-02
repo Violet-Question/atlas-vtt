@@ -34,6 +34,7 @@ import { levelExploredMask, viewedLevelId } from '../../levels/sceneLevels';
 import { MOTION_SLOW_MS, prefersReducedMotion } from '../../utils/motion';
 import { frameTime } from '../utils/animationFrames';
 import { cameraBox, grownBox } from '../utils/shownView';
+import { lightTokens, shadeTokensBy } from '../token-renderer/look/depth/sceneLights';
 
 /**
  * Flicker is looked at in the GM's view grown by half its size on every side, as liquids are
@@ -145,6 +146,7 @@ export class LightingRenderer implements SceneLightingView {
   private readonly spots = new SceneSpots();
   private readonly gmSpots = new SceneSpots(GM_SIGHT_POLICY);
   private reaches: LightReach[] = [];
+  private keys: readonly string[] = [];
   private sight: Sight = SEES_ALL;
   /** The zones of the scene as the rules read them, and the ambient light made of them and the scene's lighting. */
   private zones: readonly AmbientZone[] = [];
@@ -166,6 +168,7 @@ export class LightingRenderer implements SceneLightingView {
   private readonly levelsBelow: LevelsBelow | null;
   private readonly unsubscribe: () => void;
   private readonly unsubscribeQuality: () => void;
+  private readonly unsubscribeShadows: () => void;
   private quality: LightingQuality;
   private readonly tick = (): void => this.run(() => this.animate());
 
@@ -202,6 +205,7 @@ export class LightingRenderer implements SceneLightingView {
       fadeMs: deps.roofFadeMs ?? (prefersReducedMotion(deps.app.canvas) ? 0 : MOTION_SLOW_MS),
       onReady: () => this.run(() => this.update(deps.store.getState())),
       guard: (work) => this.run(work),
+      ...(deps.paceStamps && { paceStamps: true }),
     }) : null;
     renderer.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.layer.zIndex = LIGHTING_Z_INDEX;
@@ -209,6 +213,7 @@ export class LightingRenderer implements SceneLightingView {
     deps.viewport.addChild(this.layer);
     this.modeLayer = this.playerView;
     this.unsubscribe = deps.store.subscribe((state) => this.run(() => this.update(state)));
+    this.unsubscribeShadows = shadeTokensBy(deps.viewport, deps.quality, () => requestRender(deps.app));
     this.unsubscribeQuality = deps.quality?.onChange(() => this.followQuality()) ?? ((): void => undefined);
     deps.app.ticker.add(this.tick);
     this.run(() => this.update(deps.store.getState()));
@@ -227,6 +232,7 @@ export class LightingRenderer implements SceneLightingView {
   currentSight(): Sight { return this.sight; }
   sightIsCurrent(): boolean { return !this.isEnabled() || this.lastScene !== null; }
   lightReaches(): LightReach[] { return this.reaches; }
+  lightKeys(): readonly string[] { return this.keys; }
   /** The scene's lighting as the rules read it: with its zones when it has any, the same object while both stay. */
   ambientLight(): AmbientLight {
     const { lighting } = this.deps.store.getState();
@@ -359,6 +365,7 @@ export class LightingRenderer implements SceneLightingView {
     // Whatever the memory holds now may be broken: the saved mask stays as it is.
     this.memory.cancelSaves();
     this.levelsBelow?.reset(false);
+    lightTokens(this.deps.viewport, null);
     // An unfinished attempt builds nothing more, not even from the scene the engine remembers.
     this.engine.setEnabled(false);
     this.deps.onUnavailable?.(reason);
@@ -376,6 +383,7 @@ export class LightingRenderer implements SceneLightingView {
       this.followBelowUnlit(state, map);
       this.engine.setCoverage(null);
       this.engine.setEnabled(false);
+      lightTokens(this.deps.viewport, null);
       this.model.reset();
       this.lastScene = null;
       this.attempt.end();
@@ -407,6 +415,7 @@ export class LightingRenderer implements SceneLightingView {
     const gmSpots = gmSight === model.sight ? spots : this.gmSpots.update(model, state, this.deps.measurement, this.deps.rules, gmSight);
     this.albedo = this.deps.albedo();
     this.engine.update({ ...base, albedo: this.albedo, spots: gmSpots, ...(gmSight !== model.sight && { playerSight: model.sight, playerSpots: spots }), ...sceneLook(state.lighting) });
+    lightTokens(this.deps.viewport, { lights: base.lights, walls: base.walls, ambient: state.lighting.ambient, ambientColor: state.lighting.ambientColor, zones: base.zones }, this.engine);
     this.levelsBelow?.update(state, bounds, { sight: model.sight, gmSight });
     if (this.levelsBelow?.failed()) this.engine.fail(new Error('The lighting of a level below stopped'));
     requestRender(this.deps.app);
@@ -448,6 +457,7 @@ export class LightingRenderer implements SceneLightingView {
   /** A model built anew: its sight and reaches are the view's, and what the tokens now see is recorded. */
   private takeModel({ walls, lights, reaches, sight, gmSight = sight, explored, zones, ambient }: SceneModel, state: LightingState, bounds: MapBounds): SceneWithoutLook {
     this.reaches = reaches;
+    this.keys = lights.map(({ key }) => key);
     this.sight = sight;
     this.zones = ambient.zones ?? [];
     this.sightChanged = true;
@@ -517,6 +527,8 @@ export class LightingRenderer implements SceneLightingView {
     this.stopped = true;
     this.unsubscribe();
     this.unsubscribeQuality();
+    this.unsubscribeShadows();
+    lightTokens(this.deps.viewport, null);
     this.deps.app.ticker.remove(this.tick);
     this.deps.app.renderer.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.attempt.end();

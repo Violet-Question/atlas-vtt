@@ -1,10 +1,17 @@
 import type { CollectionSummary, CreatedMap, CreatedToken, GameSystemSummary, LibraryTokenSummary, NewMap, NewToken, TokenChange, TokenRing } from './apiLibraryTypes';
 import type { SheetHandle, StatblockSheetProps, TemplateSummary } from './apiSheetTypes';
 import type { BookProvider, BookSummary, BookUpsert } from './apiBookTypes';
+import type { RingsApi } from './apiRingTypes';
+import type { CompanionsApi } from './apiCompanionTypes';
+import type { AssetManagerApi } from './apiAssetManagerTypes';
 
 export type * from './apiLibraryTypes';
+export type * from './apiLookTypes';
+export type * from './apiRingTypes';
 export type * from './apiSheetTypes';
 export type * from './apiBookTypes';
+export type * from './apiCompanionTypes';
+export type * from './apiAssetManagerTypes';
 
 export interface ApiVersion {
   readonly major: number;
@@ -16,21 +23,6 @@ export type Remove = () => void;
 
 /** Fills `el`, a row of Appearance settings, while the panel shows it; what it returns runs when the panel goes. */
 export type SettingMount = (el: HTMLElement) => (() => void) | void;
-
-/** A tab of the asset manager that `assetManager.open` can open on. */
-export type AssetManagerTabId = 'scenes' | 'maps' | 'encounters' | 'tokens' | 'party' | 'books';
-
-/** What `assetManager.open` shows as the manager opens, over the place it was left at. */
-export interface AssetManagerShow {
-  /**
-   * Library assets (tokens, maps, encounters, scenes) by id: the manager shows the collection that holds the first one it
-   * knows, with those of them in that collection selected and scrolled to, and no search or tag filter hiding them.
-   * Ids it does not know are left out; with none it knows, it opens as without them.
-   */
-  readonly ids?: readonly string[];
-  /** Text for the search field, as the GM would type it. */
-  readonly search?: string;
-}
 
 /** The layer over one Atlas view where plugins put panels of their own. */
 export interface ViewOverlayHost {
@@ -65,6 +57,25 @@ export interface TokenHandle {
   /** World pixels, as tokens are stored. `cellSize` turns them into cells. */
   readonly x: number;
   readonly y: number;
+  /** The library token it was placed from (`libraryTokens.list`), where it was placed from one. */
+  readonly assetId?: string;
+  /** The vault path of its picture. */
+  readonly imagePath: string;
+  /** Its live colour (Ring Color, `tokens.setColour`), `#rrggbb`; null for none. */
+  readonly ringColour: string | null;
+}
+
+/** A row a companion adds to the menu of a token on the map. */
+export interface TokenMenuItem {
+  /** The row's words, in the user's language. */
+  readonly title: string;
+  /** An icon's id, as Obsidian's `setIcon` takes one. */
+  readonly icon?: string;
+  /**
+   * Called when the GM chooses the row. `token` is the one the menu was opened on; `tokens` are those the row
+   * acts on, as Atlas' own rows do: the selected tokens when `token` is one of them, otherwise `token` alone.
+   */
+  readonly onClick: (token: TokenHandle, tokens: readonly TokenHandle[]) => void;
 }
 
 /** Where a companion puts a token. */
@@ -103,15 +114,21 @@ export interface DiceRollOptions {
 
 /** What Atlas VTT offers other plugins: `app.plugins.plugins['atlas-vtt'].api`. */
 export interface AtlasApi {
+  /** Stays 0.3 for the companions that take one exact version; `currentApi` says what the API offers. */
   readonly apiVersion: ApiVersion;
+  readonly currentApi: ApiVersion;
   readonly atlasVersion: string;
+  /** Since API 0.4. */
+  readonly companions: CompanionsApi;
   readonly appearance: {
-    /** Adds a row to Appearance settings, beside the accent colour. */
+    /** Adds a row to Appearance settings, after Atlas's switches and above the colours; the welcome wizard shows it too. */
     readonly addSetting: (mount: SettingMount) => Remove;
   };
   readonly tokens: {
     /** Draws `overlay` over every token on the map, in the player window too. */
     readonly addOverlay: (overlay: TokenOverlay) => Remove;
+    /** Adds a row to the menu of every token on the map, in the GM's window, after Atlas' own and before Delete. */
+    readonly addMenuItem: (item: TokenMenuItem) => Remove;
     /** The tokens the GM sees on the map in front: on the level shown, none kept beside the map; empty where no map is open. */
     readonly list: () => readonly TokenHandle[];
     /** World pixels one grid cell spans, so a companion can work in cells; null without a map. */
@@ -120,7 +137,14 @@ export interface AtlasApi {
     readonly onChange: (listener: () => void) => Remove;
     /** Moves tokens together, so several that moved at once arrive at once; a token `tokens` does not list stays where it is. */
     readonly place: (moves: readonly TokenMove[], options?: PlaceOptions) => void;
+    /**
+     * Gives the tokens `ids` names (on the map `list` reads) a live colour, as the token menu's Ring Color does, or takes it
+     * away (`null`); `#rrggbb`. Players online see it at once. One undo step; ids it does not list are skipped.
+     */
+    readonly setColour: (ids: readonly string[], colour: string | null) => void;
   };
+  /** The rings a token can wear, and the vault's own rings plugins add: the GM picks them in Atlas's ring panel. */
+  readonly rings: RingsApi;
   readonly statblocks: {
     /** The library's templates, built-ins first, then the vault's by name; only built-ins until the library has read the vault. */
     readonly templates: () => readonly TemplateSummary[];
@@ -151,7 +175,7 @@ export interface AtlasApi {
     /**
      * Makes a library token as Atlas's token creator does: the art converted and cropped into the
      * ring, written to Atlas's assets folder with a thumbnail, and the token recorded in the
-     * collection. Rejects input that is not a token, and a collection the library does not hold.
+     * collection. With `whole` the GM can move all of the art in Edit token and let it come over the ring. Rejects input that is not a token, and a collection the library does not hold.
      */
     readonly create: (token: NewToken) => Promise<CreatedToken>;
     /**
@@ -160,7 +184,10 @@ export interface AtlasApi {
      * with the token's id and art path, or null when no token has that id. Rejects input that is no change.
      */
     readonly update: (id: string, change: TokenChange) => Promise<CreatedToken | null>;
-    /** Deletes library tokens with their art, as the asset manager's Delete does; ids that name no token are skipped. */
+    /**
+     * Deletes library tokens with the art no other token uses, without asking, and takes them out of encounters (one left
+     * empty goes too). Copies on maps are not looked for. Ids that name no token are skipped.
+     */
     readonly remove: (ids: readonly string[]) => Promise<void>;
     /** Where a token's ring lies over the picture it is made from, so a plugin can frame art to show whole inside it. */
     readonly ring: () => TokenRing;
@@ -184,21 +211,13 @@ export interface AtlasApi {
     /** The library's books, of every provider, once Atlas has read them: an empty list means the library holds none. */
     readonly list: () => Promise<readonly BookSummary[]>;
   };
-  readonly assetManager: {
-    /**
-     * Opens the asset manager over the window on `tab`, or where it was left; Books only while a provider is registered.
-     * `show` names assets to show selected, or text for its search field.
-     */
-    readonly open: (tab?: AssetManagerTabId, show?: AssetManagerShow) => void;
-    /** Closes the asset manager where it is open. */
-    readonly close: () => void;
-  };
+  readonly assetManager: AssetManagerApi;
   readonly playerView: {
     /**
      * Shows a picture to the players as Atlas's "Display on player view" shows an image of the vault: in the player
      * window and at an online table, as a handout the player window's bar takes back. The picture is PNG or WebP bytes,
      * kept in one file of Atlas's that `name` names, which the next picture shown replaces. Resolves with whether
-     * players are shown a picture once Atlas's display has had it: false where neither the player window nor an online
+     * players are shown a picture once Atlas's display has had it (the one before, where this one was refused): false where neither the player window nor an online
      * table is open (Atlas has said so to the GM), and then nothing of the call stays. Rejects bytes that are no PNG or
      * WebP, writing nothing.
      */

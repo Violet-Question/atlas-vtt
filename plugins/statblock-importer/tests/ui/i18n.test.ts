@@ -7,8 +7,8 @@ const placeholders = (text: string): string[] => [...text.matchAll(/\{(\w+)\}/g)
 
 describe('the importer\'s texts', () => {
   it('pick plural forms by count and fill placeholders', () => {
-    expect(t('found.countLive', { count: 1 })).toBe('1 statblock found');
-    expect(t('found.countLive', { count: 1520 })).toBe('1,520 statblocks found');
+    expect(t('library.statblocks', { count: 1 })).toBe('1 statblock');
+    expect(t('library.statblocks', { count: 1520 })).toBe('1,520 statblocks');
     expect(formatMessage('{a} and {b}', new Intl.PluralRules('en'), { a: 'x' })).toBe('x and {b}');
     expect(formatList(['Thresholds', 'Experience', 'Senses'])).toBe('Thresholds, Experience, and Senses');
     expect(resolveLocale('pt-BR')).toBe('pt');
@@ -22,6 +22,16 @@ describe('the importer\'s texts', () => {
       if (typeof message === 'string') continue;
       expect(message.other, key).toBeTruthy();
       for (const form of Object.values(message)) expect(placeholders(form), key).toEqual(placeholders(message.other));
+    }
+  });
+
+  it('end in dots only while something is under way ("Reading…"), never as the name of a button, menu entry, command or search field', () => {
+    const texts = (message: (typeof en)[keyof typeof en] | undefined): string[] => (message === undefined ? [] : typeof message === 'string' ? [message] : Object.values(message));
+    const dotted = (message: Parameters<typeof texts>[0]): boolean => texts(message).some((text) => /(…|\.\.\.)\s*$/.test(text));
+    const underWay = /(^|[.:!] )[A-Z]?[a-z]*ing\b[^.…]*…$/;
+    expect(Object.entries(en).filter(([, message]) => dotted(message) && !texts(message).every((text) => underWay.test(text)))).toEqual([]);
+    for (const [code, locale] of Object.entries(TRANSLATIONS)) {
+      expect(Object.keys(en).filter((key) => dotted(locale?.[key as keyof typeof en] as Parameters<typeof texts>[0]) && !dotted(en[key as keyof typeof en])), code).toEqual([]);
     }
   });
 
